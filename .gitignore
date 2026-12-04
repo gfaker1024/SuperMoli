@@ -44,3 +44,30 @@ relaykit/relayconvert/chat_responses_live_local_test.go
 service/openaicompat/chat_responses_live_local_test.go
 go.work
 go.work.sum
+
+# Supermoli local-only files
+/.local/
+/local-backups/
+/secrets/
+/review/
+/commercial_chain_audit_report.md
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.sql.gz
+*.dump
+*.bak
+*.log
+web/node_modules/
+__pycache__/
+*.py[cod]
+*.db-shm
+*.db-wal
+# Retained generated reports from the previous frontend.
+/web/src/i18n/locales/_reports/

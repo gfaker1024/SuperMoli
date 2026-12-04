@@ -9,4 +9,27 @@ docs
 .gocache
 /web/node_modules
 /web/dist
+# Keep local credentials, data, and acceptance artifacts out of build contexts.
+/.local
+/.local-tests
+/local-backups
+/secrets
+/review
+/infra
+/scripts/project
+/tests/project
+/data
+/logs
+/upload
+**/.env*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.db*
+**/*.sqlite*
+**/*.sql.gz
+**/*.dump
+**/*.bak
+**/*.log
 !THIRD-PARTY-LICENSES.md
