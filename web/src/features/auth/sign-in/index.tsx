@@ -28,7 +28,13 @@ import { UserAuthForm } from './components/user-auth-form'
 export function SignIn() {
   const { t } = useTranslation()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
-  const { status } = useStatus()
+  const { status, loading, error } = useStatus()
+  const referralRegistrationEnabled =
+    !loading &&
+    !error &&
+    !status?.self_use_mode_enabled &&
+    status?.onboarding_signup_enabled === true &&
+    status?.referral_registration_enabled === true
 
   return (
     <AuthLayout>
@@ -37,7 +43,18 @@ export function SignIn() {
           <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
             {t('Sign in')}
           </h2>
-          {!status?.self_use_mode_enabled &&
+          {referralRegistrationEnabled && (
+            <p className='text-muted-foreground text-left text-sm sm:text-base'>
+              <Link
+                to='/activate'
+                className='hover:text-primary font-medium underline underline-offset-4'
+              >
+                {t('Have a referral code? Create an account')}
+              </Link>
+            </p>
+          )}
+          {!referralRegistrationEnabled &&
+            !status?.self_use_mode_enabled &&
             status?.register_enabled !== false && (
               <p className='text-muted-foreground text-left text-sm sm:text-base'>
                 {t("Don't have an account?")}{' '}

@@ -50,6 +50,7 @@ import type { AdminUserManageAction } from '@/features/auth/secure-verification'
 import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { manageUser, resetUserPasskey, resetUserTwoFA } from '../api'
 import {
@@ -76,6 +77,7 @@ interface DataTableRowActionsProps {
 
 export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { t } = useTranslation()
+  const rootActor = useAuthStore((s) => s.auth.user?.role === USER_ROLE.ROOT)
   const user = row.original
   const {
     setOpen,
@@ -214,6 +216,16 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         ariaLabel={t('Open menu')}
         contentClassName='w-48'
       >
+        {rootActor && (
+          <DropdownMenuItem
+            onSelect={() => {
+              setCurrentRow(user)
+              setOpen('referral')
+            }}
+          >
+            {t('Referral access')}
+          </DropdownMenuItem>
+        )}
         {isDisabled ? (
           <DropdownMenuItem onClick={() => handleManage('enable')}>
             {t('Enable')}
@@ -274,6 +286,30 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             <CreditCard size={16} />
           </DropdownMenuShortcut>
         </DropdownMenuItem>
+
+        {!isAdmin && (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault()
+              setCurrentRow(user)
+              setOpen('enterprise-trial')
+            }}
+          >
+            {t('Enterprise trial')}
+          </DropdownMenuItem>
+        )}
+
+        {!isAdmin && (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault()
+              setCurrentRow(user)
+              setOpen('corporate-purchases')
+            }}
+          >
+            {t('Enterprise purchases')}
+          </DropdownMenuItem>
+        )}
 
         <DropdownMenuSeparator />
 

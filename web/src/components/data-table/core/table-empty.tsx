@@ -52,6 +52,8 @@ interface TableEmptyProps {
    * Additional content to display (e.g., buttons)
    */
   children?: React.ReactNode
+  /** Constrain or position the message within its table's scroll viewport. */
+  contentClassName?: string
 }
 
 /**
@@ -64,6 +66,7 @@ export function TableEmpty({
   description,
   icon,
   children,
+  contentClassName,
 }: TableEmptyProps) {
   const { t } = useTranslation()
   const resolvedTitle = title ?? t('No Data')
@@ -72,7 +75,7 @@ export function TableEmpty({
   return (
     <TableRow>
       <TableCell colSpan={colSpan} className='h-[400px] p-0'>
-        <Empty>
+        <Empty className={contentClassName}>
           <EmptyHeader>
             <EmptyMedia variant='icon'>
               {icon || <Database className='size-6' />}

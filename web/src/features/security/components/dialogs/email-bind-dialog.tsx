@@ -35,6 +35,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { AccountEmailUnavailable } from '@/features/auth/components/account-email-unavailable'
 import { SecureVerificationDialog } from '@/features/auth/secure-verification'
 import {
   startEmailBinding,
@@ -43,6 +44,7 @@ import {
 } from '@/features/profile/api'
 import type { EmailBindingFlow } from '@/features/profile/types'
 import { useCountdown } from '@/hooks/use-countdown'
+import { useStatus } from '@/hooks/use-status'
 
 import { useAccountSecurity } from '../../hooks/use-account-security'
 
@@ -69,6 +71,23 @@ interface EmailBindDialogProps {
 }
 
 export function EmailBindDialog(props: EmailBindDialogProps) {
+  const { t } = useTranslation()
+  const { status, statusVerified } = useStatus()
+  if (!statusVerified || status?.email_binding_enabled !== true) {
+    return (
+      <Dialog
+        open={props.open}
+        onOpenChange={props.onOpenChange}
+        title={t('Bind Email')}
+      >
+        <AccountEmailUnavailable kind='email' />
+      </Dialog>
+    )
+  }
+  return <EmailBindDialogContent {...props} />
+}
+
+function EmailBindDialogContent(props: EmailBindDialogProps) {
   const { t } = useTranslation()
   const security = useAccountSecurity()
   const [flow, setFlow] = useState<EmailBindingFlow | null>(null)

@@ -28,6 +28,8 @@ For commercial licensing, please contact support@quantumnous.com
 @import '@fontsource-variable/lora';
 
 @import './theme.css';
+@import './supermoli-foundation.css';
+@import './supermoli-home.css';
 @import './theme-presets.css';
 
 @layer base {

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Gift, ExternalLink, Loader2, Receipt, WalletCards } from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -34,6 +34,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatCNYFen, formatStripePaymentAmount } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -43,6 +45,7 @@ import {
   getPaymentIcon,
   getMinTopupAmount,
   calculatePresetPricing,
+  buildStripeAmountRequest,
 } from '../lib'
 import type {
   PaymentMethod,
@@ -54,6 +57,8 @@ import type {
 import { CreemProductsSection } from './creem-products-section'
 
 interface RechargeFormCardProps {
+  stripeCNY?: boolean
+  creditedUSD?: number
   topupInfo: TopupInfo | null
   presetAmounts: PresetAmount[]
   selectedPreset: number | null
@@ -84,6 +89,8 @@ interface RechargeFormCardProps {
 }
 
 export function RechargeFormCard({
+  stripeCNY = false,
+  creditedUSD,
   topupInfo,
   presetAmounts,
   selectedPreset,
@@ -112,18 +119,35 @@ export function RechargeFormCard({
   onWaffoMethodSelect,
   enableWaffoPancakeTopup,
 }: RechargeFormCardProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const exchangeRate = Number(topupInfo?.stripe_exchange_rate)
+  const creditMultiplier = topupInfo?.stripe_credit_multiplier ?? 1
   const [localAmount, setLocalAmount] = useState(topupAmount.toString())
+  const inputEcho = useRef<number | null>(null)
 
   useEffect(() => {
+    if (stripeCNY && inputEcho.current === topupAmount) {
+      inputEcho.current = null
+      return
+    }
     // Empty string must survive, otherwise the field can never be cleared
     setLocalAmount((prev) =>
       prev === '' && topupAmount === 0 ? prev : topupAmount.toString()
     )
-  }, [topupAmount])
+  }, [topupAmount, stripeCNY])
 
   const handleAmountChange = (value: string) => {
     setLocalAmount(value)
+    if (stripeCNY) {
+      const amount = Number(value)
+      const valid =
+        /^\d+(\.\d{0,2})?$/.test(value) &&
+        buildStripeAmountRequest(amount, topupInfo?.stripe_exchange_rate)
+      inputEcho.current = valid ? amount : 0
+      onTopupAmountChange(inputEcho.current)
+      return
+    }
     const numValue = Number.parseInt(value) || 0
     if (numValue >= 0) {
       onTopupAmountChange(numValue)
@@ -131,17 +155,24 @@ export function RechargeFormCard({
   }
 
   const hasConfigurableTopup =
+    stripeCNY ||
     topupInfo?.enable_online_topup ||
     topupInfo?.enable_stripe_topup ||
     enableWaffoTopup ||
     enableWaffoPancakeTopup
-  const hasAnyTopup = hasConfigurableTopup || enableCreemTopup
-  const hasStandardPaymentMethods =
-    Array.isArray(topupInfo?.pay_methods) && topupInfo.pay_methods.length > 0
+  const enterpriseRestricted = topupInfo?.enterprise_topup_restricted === true
+  const hasAnyTopup =
+    topupInfo?.enable_stripe_topup ||
+    (!enterpriseRestricted && (hasConfigurableTopup || enableCreemTopup))
+  const paymentMethods = (topupInfo?.pay_methods ?? []).filter(
+    (method) => method.type !== 'stripe' || topupInfo?.enable_stripe_topup
+  )
+  const hasStandardPaymentMethods = paymentMethods.length > 0
   const hasWaffoPaymentMethods =
     Array.isArray(waffoPayMethods) && waffoPayMethods.length > 0
-  const minTopup = getMinTopupAmount(topupInfo)
-  const redemptionEnabled = topupInfo?.enable_redemption !== false
+  const minTopup = stripeCNY ? 10 : getMinTopupAmount(topupInfo)
+  const redemptionEnabled =
+    !enterpriseRestricted && topupInfo?.enable_redemption !== false
 
   if (loading) {
     return (
@@ -197,7 +228,11 @@ export function RechargeFormCard({
   return (
     <TitledCard
       title={t('Add Funds')}
-      description={t('Choose an amount and payment method')}
+      description={
+        enterpriseRestricted
+          ? undefined
+          : t('Choose an amount and payment method')
+      }
       icon={<WalletCards className='h-4 w-4' />}
       iconTone='success'
       disableHoverEffect
@@ -221,6 +256,20 @@ export function RechargeFormCard({
         <div className='space-y-4 sm:space-y-6'>
           {hasConfigurableTopup && (
             <>
+              {stripeCNY && (
+                <div className='text-muted-foreground space-y-1 text-sm'>
+                  <p>
+                    {t(
+                      'Balance is recorded in USD. Top-ups are charged in CNY.'
+                    )}
+                  </p>
+                  <p>
+                    {t('Exchange rate: 1 USD = {{rate}} CNY', {
+                      rate: topupInfo?.stripe_exchange_rate,
+                    })}
+                  </p>
+                </div>
+              )}
               {presetAmounts.length > 0 && (
                 <div className='space-y-2.5 sm:space-y-3'>
                   <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
@@ -257,32 +306,52 @@ export function RechargeFormCard({
                         >
                           <div className='flex w-full items-center justify-between'>
                             <div className='text-base font-semibold sm:text-lg'>
-                              {formatNumber(displayValue)}
+                              {stripeCNY
+                                ? formatCNYFen(
+                                    Math.round(preset.value * 100),
+                                    locale
+                                  )
+                                : formatNumber(displayValue)}
                             </div>
-                            {hasDiscount && (
+                            {!stripeCNY && hasDiscount && (
                               <div className='text-xs font-medium text-green-600'>
                                 {getDiscountLabel(discount, t)}
                               </div>
                             )}
                           </div>
                           <div className='text-muted-foreground mt-1.5 w-full text-xs sm:mt-2'>
-                            {hasDiscount && savedAmount > 0 ? (
-                              <Trans
-                                t={t}
-                                i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
-                                values={{
+                            {stripeCNY &&
+                              t('Estimated credit {{amount}}', {
+                                amount: formatStripePaymentAmount(
+                                  Math.round(
+                                    (preset.value / exchangeRate) *
+                                      creditMultiplier *
+                                      100
+                                  ),
+                                  'USD',
+                                  locale
+                                ),
+                              })}
+                            {!stripeCNY &&
+                              (hasDiscount && savedAmount > 0 ? (
+                                <Trans
+                                  t={t}
+                                  i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
+                                  values={{
+                                    amount: formatCurrency(actualPrice),
+                                    saved: formatCurrency(savedAmount),
+                                  }}
+                                  components={{
+                                    savings: (
+                                      <span className='text-green-600' />
+                                    ),
+                                  }}
+                                />
+                              ) : (
+                                t('Pay {{amount}}', {
                                   amount: formatCurrency(actualPrice),
-                                  saved: formatCurrency(savedAmount),
-                                }}
-                                components={{
-                                  savings: <span className='text-green-600' />,
-                                }}
-                              />
-                            ) : (
-                              t('Pay {{amount}}', {
-                                amount: formatCurrency(actualPrice),
-                              })
-                            )}
+                                })
+                              ))}
                           </div>
                         </Button>
                       )
@@ -301,10 +370,13 @@ export function RechargeFormCard({
                 <div className='grid grid-cols-[minmax(0,1fr)_minmax(110px,0.55fr)] gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center'>
                   <Input
                     id='topup-amount'
-                    type='number'
+                    type={stripeCNY ? 'text' : 'number'}
+                    inputMode={stripeCNY ? 'decimal' : undefined}
                     value={localAmount}
                     onChange={(e) => handleAmountChange(e.target.value)}
                     min={minTopup}
+                    max={stripeCNY ? 2000 : undefined}
+                    step={stripeCNY ? '0.01' : '1'}
                     placeholder={t('Minimum {{amount}}', { amount: minTopup })}
                     className='h-9 text-base sm:h-10 sm:text-lg'
                   />
@@ -316,11 +388,38 @@ export function RechargeFormCard({
                       <Skeleton className='h-5 w-16' />
                     ) : (
                       <span className='text-sm font-semibold'>
-                        {formatCurrency(paymentAmount)}
+                        {stripeCNY
+                          ? formatCNYFen(
+                              Math.round(paymentAmount * 100),
+                              locale
+                            )
+                          : formatCurrency(paymentAmount)}
                       </span>
                     )}
                   </div>
                 </div>
+                {stripeCNY && (
+                  <p className='text-muted-foreground text-xs'>
+                    {t(
+                      'CNY top-up must be between 10 and 2000 yuan, with at most two decimal places'
+                    )}
+                  </p>
+                )}
+                {stripeCNY && topupAmount > 0 && (
+                  <p className='text-muted-foreground text-sm'>
+                    {t('Estimated credit {{amount}}', {
+                      amount: formatStripePaymentAmount(
+                        Math.round(
+                          (creditedUSD ??
+                            (topupAmount / exchangeRate) * creditMultiplier) *
+                            100
+                        ),
+                        'USD',
+                        locale
+                      ),
+                    })}
+                  </p>
+                )}
               </div>
 
               <div className='space-y-2.5 sm:space-y-3'>
@@ -329,12 +428,18 @@ export function RechargeFormCard({
                 </Label>
                 {hasStandardPaymentMethods ? (
                   <div className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-3'>
-                    {topupInfo?.pay_methods?.map((method) => {
+                    {paymentMethods.map((method) => {
                       const minTopup = Math.max(
                         method.min_topup || 0,
                         getMinTopupAmount(topupInfo)
                       )
-                      const disabled = minTopup > topupAmount
+                      const disabled =
+                        minTopup > topupAmount ||
+                        (stripeCNY &&
+                          !buildStripeAmountRequest(
+                            topupAmount,
+                            topupInfo?.stripe_exchange_rate
+                          ))
                       const disabledReason = disabled
                         ? t('Minimum topup amount: {{amount}}', {
                             amount: minTopup,
@@ -489,16 +594,32 @@ export function RechargeFormCard({
         </div>
       ) : (
         <Alert>
-          <AlertDescription>
-            {t(
-              'Online topup is not enabled. Please use redemption code or contact administrator.'
-            )}
-          </AlertDescription>
+          {enterpriseRestricted ? (
+            <AlertDescription className='space-y-1'>
+              <p>
+                {t(
+                  'Self-service payments are unavailable for enterprise trial accounts.'
+                )}
+              </p>
+              <p>
+                {t(
+                  'Contact the business representative who opened your account for assistance or formal procurement.'
+                )}
+              </p>
+            </AlertDescription>
+          ) : (
+            <AlertDescription>
+              {t(
+                'Online topup is not enabled. Please use redemption code or contact administrator.'
+              )}
+            </AlertDescription>
+          )}
         </Alert>
       )}
 
       {/* Creem Products Section */}
-      {enableCreemTopup &&
+      {!enterpriseRestricted &&
+        enableCreemTopup &&
         Array.isArray(creemProducts) &&
         creemProducts.length > 0 &&
         onCreemProductSelect && (
@@ -514,7 +635,7 @@ export function RechargeFormCard({
         )}
 
       {/* Redemption Code Section */}
-      {redemptionEnabled ? (
+      {redemptionEnabled && (
         <div className='space-y-2.5 border-t pt-4 sm:space-y-3 sm:pt-6'>
           <div className='flex items-center gap-2'>
             <IconBadge tone='warning' size='xs'>
@@ -560,7 +681,8 @@ export function RechargeFormCard({
             </p>
           )}
         </div>
-      ) : (
+      )}
+      {!redemptionEnabled && !enterpriseRestricted && (
         <Alert className='border-t'>
           <AlertDescription>
             {t(

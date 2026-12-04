@@ -34,7 +34,11 @@ export interface ApiResponse<T = unknown> {
  */
 export type TopupInfoResponse = ApiResponse<TopupInfo>
 export type RedemptionResponse = ApiResponse<number>
-export type AmountResponse = ApiResponse<string>
+export type AmountResponse = ApiResponse<string> & {
+  credited_usd?: string
+  credited_quota?: number
+  exchange_rate?: string
+}
 export type PaymentResponse = ApiResponse<Record<string, unknown>> & {
   url?: string
 }
@@ -120,6 +124,12 @@ export interface WaffoPayMethod {
  * Topup configuration information
  */
 export interface TopupInfo {
+  enterprise_topup_restricted?: boolean
+  stripe_cny_topup_enabled?: boolean
+  stripe_credit_multiplier?: number
+  stripe_exchange_rate?: string
+  stripe_max_topup?: number
+  stripe_cny_amount_options?: number[]
   /** Whether online topup is enabled */
   enable_online_topup: boolean
   /** Whether Stripe topup is enabled */
@@ -180,8 +190,11 @@ export interface RedemptionRequest {
  * Payment request parameters
  */
 export interface PaymentRequest {
+  expected_credited_quota?: number
   /** Topup amount */
   amount: number
+  amount_cny_minor?: number
+  expected_exchange_rate?: string
   /** Payment method identifier */
   payment_method: string
 }
@@ -210,12 +223,15 @@ export interface WaffoPancakePaymentRequest {
 export interface AmountRequest {
   /** Topup amount to calculate */
   amount: number
+  amount_cny_minor?: number
+  expected_exchange_rate?: string
 }
 
 /**
  * Affiliate quota transfer request
  */
 export interface AffiliateTransferRequest {
+  operation_id?: string
   /** Quota amount to transfer */
   quota: number
 }
@@ -259,8 +275,12 @@ export interface TopupRecord {
   user_id: number
   /** Topup amount (quota) */
   amount: number
-  /** Payment amount (actual money paid) */
+  /** Legacy amount; Stripe stores credited USD here */
   money: number
+  /** Provider receipt in minor units, independent of display exchange rates */
+  payment_amount?: number
+  payment_currency?: string
+  payment_environment?: string
   /** Trade/order number */
   trade_no: string
   /** Payment method type */

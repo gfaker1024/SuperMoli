@@ -49,10 +49,7 @@ export { DataTableRowActionMenu } from './row-action-menu'
 
 export function DataTableView<TData>(props: DataTableViewProps<TData>) {
   const rows = props.rows ?? props.table.getRowModel().rows
-  const colSpan = React.useMemo(
-    () => props.table.getVisibleLeafColumns().length,
-    [props.table]
-  )
+  const colSpan = props.table.getVisibleLeafColumns().length
   const columnClassName = useResolvedColumnClassName(
     props.table,
     props.getColumnClassName,
@@ -62,7 +59,7 @@ export function DataTableView<TData>(props: DataTableViewProps<TData>) {
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-lg border',
+        '@container/table overflow-hidden rounded-lg border',
         props.containerClassName
       )}
       {...props.containerProps}
@@ -138,7 +135,7 @@ function SplitHeaderTableView<TData>({
     >
       <div
         className={cn(
-          'min-h-0 flex-1 overflow-auto',
+          '@container/table-scroll min-h-0 flex-1 overflow-auto',
           '**:data-[slot=table-header]:[--table-header-bg:var(--table-header)]',
           '**:data-[slot=table-header]:bg-(--table-header-bg)',
           props.splitHeaderScrollClassName,
@@ -305,6 +302,7 @@ function renderEmptyState<TData>(
       title={props.emptyTitle}
       description={props.emptyDescription}
       icon={props.emptyIcon}
+      contentClassName='sticky start-0 w-[min(100%,100cqi)]'
     >
       {props.emptyAction}
     </TableEmpty>

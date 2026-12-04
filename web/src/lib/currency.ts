@@ -635,3 +635,67 @@ export function formatLocalCurrencyAmount(
 
   return formatCurrencyValue(amount, merged, meta)
 }
+
+/** Historical CNY receipts use integer cents, independent of display FX. */
+export function formatCNYFen(
+  fen: number,
+  locale?: Intl.LocalesArgument
+): string {
+  if (!Number.isSafeInteger(fen) || fen < 0) return '-'
+  const cents = BigInt(fen)
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'CNY',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+    .formatToParts(cents / 100n)
+    .map((part) =>
+      part.type === 'fraction'
+        ? (cents % 100n).toString().padStart(2, '0')
+        : part.value
+    )
+    .join('')
+}
+
+/** Format a Stripe charge receipt without applying the site's display currency. */
+export function formatStripePaymentAmount(
+  amount: number | undefined,
+  currency: string | undefined,
+  locale?: Intl.LocalesArgument
+): string {
+  if (
+    amount === undefined ||
+    !Number.isSafeInteger(amount) ||
+    amount < 0 ||
+    !currency
+  ) {
+    return '-'
+  }
+  const code = currency.toUpperCase()
+  if (!/^[A-Z]{3}$/.test(code)) return '-'
+  // Stripe charges these currencies with two decimals, despite ISO/Intl defaults.
+  // https://docs.stripe.com/currencies#special-cases
+  const digits = ['ISK', 'UGX', 'HUF', 'TWD'].includes(code)
+    ? 2
+    : (new Intl.NumberFormat('en', {
+        style: 'currency',
+        currency: code,
+      }).resolvedOptions().maximumFractionDigits ?? 2)
+  const units = BigInt(amount)
+  const factor = 10n ** BigInt(digits)
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: code,
+    currencyDisplay: 'code',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })
+    .formatToParts(units / factor)
+    .map((part) =>
+      part.type === 'fraction'
+        ? (units % factor).toString().padStart(digits, '0')
+        : part.value
+    )
+    .join('')
+}

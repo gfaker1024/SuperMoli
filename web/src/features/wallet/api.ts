@@ -195,7 +195,10 @@ export async function getAffiliateCode(): Promise<AffiliateCodeResponse> {
 export async function transferAffiliateQuota(
   request: AffiliateTransferRequest
 ): Promise<AffiliateTransferResponse> {
-  const res = await api.post('/api/user/aff_transfer', request)
+  const res = await api.post('/api/user/aff_transfer', request, {
+    skipAuthRefresh: true,
+    singleUseAuthorization: true,
+  })
   return res.data
 }
 

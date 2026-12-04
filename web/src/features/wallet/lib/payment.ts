@@ -24,7 +24,34 @@ import {
   DEFAULT_PAYMENT_TYPE,
   DEFAULT_MIN_TOPUP,
 } from '../constants'
-import type { PaymentMethod, PresetAmount, TopupInfo } from '../types'
+import type {
+  AmountRequest,
+  PaymentMethod,
+  PresetAmount,
+  TopupInfo,
+} from '../types'
+
+export function buildStripeAmountRequest(
+  amount: number,
+  exchangeRate?: string
+): AmountRequest | null {
+  if (exchangeRate === undefined) return { amount }
+  if (
+    !Number.isFinite(amount) ||
+    amount < 10 ||
+    amount > 2000 ||
+    !/^\d+(\.\d{1,2})?$/.test(String(amount)) ||
+    !Number.isFinite(Number(exchangeRate)) ||
+    Number(exchangeRate) <= 0
+  ) {
+    return null
+  }
+  return {
+    amount: 0,
+    amount_cny_minor: Math.round(amount * 100),
+    expected_exchange_rate: exchangeRate,
+  }
+}
 
 // ============================================================================
 // Payment Processing Functions
@@ -150,7 +177,7 @@ export function getDefaultPaymentType(topupInfo: TopupInfo | null): string {
     return topupInfo.pay_methods[0].type
   }
 
-  if (topupInfo.enable_stripe_topup) {
+  if (topupInfo.enable_stripe_topup || topupInfo.stripe_cny_topup_enabled) {
     return PAYMENT_TYPES.STRIPE
   }
 
@@ -177,7 +204,7 @@ export function getMinTopupAmount(topupInfo: TopupInfo | null): number {
     return topupInfo.min_topup
   }
 
-  if (topupInfo.enable_stripe_topup) {
+  if (topupInfo.enable_stripe_topup || topupInfo.stripe_cny_topup_enabled) {
     return topupInfo.stripe_min_topup
   }
 
