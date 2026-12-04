@@ -1,41 +1,40 @@
 # =============================================================================
 # Tier 0 High-Risk Paths — Require Mandatory Repository Owner Review
-# Replace @Fixer-itb with your GitHub username/team if changed.
 # =============================================================================
 
 # Payment, Billing & Quota Core
-/controller/*topup* @Fixer-itb
-/controller/*stripe* @Fixer-itb
-/controller/*subscription* @Fixer-itb
-/controller/payment* @Fixer-itb
-/controller/corporate_purchase.go @Fixer-itb
-/controller/enterprise_trial.go @Fixer-itb
-/controller/referral.go @Fixer-itb
-/model/topup.go @Fixer-itb
-/model/subscription.go @Fixer-itb
-/model/stripe* @Fixer-itb
-/model/referral* @Fixer-itb
-/model/enterprise* @Fixer-itb
-/model/corporate_purchase.go @Fixer-itb
-/model/option.go @Fixer-itb
-/service/*quota* @Fixer-itb
-/service/*billing* @Fixer-itb
-/service/waffo* @Fixer-itb
-/common/quota_math.go @Fixer-itb
-/common/url_validator.go @Fixer-itb
+/controller/*topup* @gfaker1024
+/controller/*stripe* @gfaker1024
+/controller/*subscription* @gfaker1024
+/controller/payment* @gfaker1024
+/controller/corporate_purchase.go @gfaker1024
+/controller/enterprise_trial.go @gfaker1024
+/controller/referral.go @gfaker1024
+/model/topup.go @gfaker1024
+/model/subscription.go @gfaker1024
+/model/stripe* @gfaker1024
+/model/referral* @gfaker1024
+/model/enterprise* @gfaker1024
+/model/corporate_purchase.go @gfaker1024
+/model/option.go @gfaker1024
+/service/*quota* @gfaker1024
+/service/*billing* @gfaker1024
+/service/waffo* @gfaker1024
+/common/quota_math.go @gfaker1024
+/common/url_validator.go @gfaker1024
 
 # Authentication & Security
-/middleware/auth* @Fixer-itb
-/middleware/enterprise_trial.go @Fixer-itb
-/controller/onboarding* @Fixer-itb
-/controller/misc.go @Fixer-itb
-/pkg/observability/ @Fixer-itb
+/middleware/auth* @gfaker1024
+/middleware/enterprise_trial.go @gfaker1024
+/controller/onboarding* @gfaker1024
+/controller/misc.go @gfaker1024
+/pkg/observability/ @gfaker1024
 
 # CI/CD, AI Governance & Open-Source Licensing
-/.github/ @Fixer-itb
-/AGENTS.md @Fixer-itb
-/REVIEW.md @Fixer-itb
-/LICENSE @Fixer-itb
-/NOTICE @Fixer-itb
-/THIRD-PARTY-LICENSES.md @Fixer-itb
-/docs/dev/upstream-registry.json @Fixer-itb
+/.github/ @gfaker1024
+/AGENTS.md @gfaker1024
+/REVIEW.md @gfaker1024
+/LICENSE @gfaker1024
+/NOTICE @gfaker1024
+/THIRD-PARTY-LICENSES.md @gfaker1024
+/docs/dev/upstream-registry.json @gfaker1024
