@@ -1,7 +1,9 @@
 package model
 
 import (
+	"fmt"
 	"math"
+	"os"
 	"testing"
 	"time"
 
@@ -74,6 +76,34 @@ func resetBatchUpdateTestState(t *testing.T) {
 	})
 }
 
+func TestBatchFundsUseCommittedBalanceAfterCreditHydration(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	useUserCacheMiniRedis(t)
+	common.BatchUpdateEnabled = true
+	user := createReserveTestUser(t, 0)
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+		return creditTopUpQuota(tx, user.Id, 500000, nil)
+	}))
+	_, err := GetUserCache(user.Id)
+	require.NoError(t, err)
+	syncCreditUserQuotaCache(user.Id, 500000, "test topup")
+	quota, err := GetUserQuota(user.Id, false)
+	require.NoError(t, err)
+	assert.Equal(t, 500000, quota)
+	reserved, err := TryReserveUserQuota(user.Id, 750000)
+	require.NoError(t, err)
+	assert.False(t, reserved)
+	batchUpdate()
+	assert.Equal(t, 500000, getUserQuotaFromDB(t, user.Id))
+	reserved, err = TryReserveUserQuota(user.Id, 300000)
+	require.NoError(t, err)
+	assert.True(t, reserved)
+	assert.Equal(t, 200000, getUserQuotaFromDB(t, user.Id))
+	require.NoError(t, IncreaseUserQuota(user.Id, 300000, false))
+	assert.Equal(t, 500000, getUserQuotaFromDB(t, user.Id), "refund must survive process loss before any batch flush")
+}
+
 func TestTryReserveQuotaWithoutRedis(t *testing.T) {
 	truncateTables(t)
 	resetBatchUpdateTestState(t)
@@ -113,7 +143,7 @@ func TestRedisBatchReserveNeverFallsBackToStaleDatabaseBalance(t *testing.T) {
 	reserved, err := TryReserveUserQuota(user.Id, 8)
 	require.NoError(t, err)
 	assert.True(t, reserved)
-	assert.Equal(t, 10, getUserQuotaFromDB(t, user.Id), "batch delta is not flushed yet")
+	assert.Equal(t, 2, getUserQuotaFromDB(t, user.Id), "financial debits must commit even when statistics are batched")
 
 	reserved, err = TryReserveUserQuota(user.Id, 3)
 	require.NoError(t, err)
@@ -129,7 +159,7 @@ func TestRedisBatchReserveNeverFallsBackToStaleDatabaseBalance(t *testing.T) {
 	reserved, err = TryReserveTokenQuota(token.Id, token.Key, 3, false)
 	require.NoError(t, err)
 	assert.False(t, reserved)
-	assert.Equal(t, 9, getTokenFromDB(t, token.Id).RemainQuota)
+	assert.Equal(t, 2, getTokenFromDB(t, token.Id).RemainQuota)
 
 	batchUpdate()
 	assert.Equal(t, 2, getUserQuotaFromDB(t, user.Id))
@@ -258,4 +288,88 @@ func TestTokenCacheInitPreservesLiveQuotaAndFenceBlocksStaleSnapshot(t *testing.
 	cached, err = cacheGetTokenByKey(token.Key)
 	require.NoError(t, err)
 	assert.Equal(t, 100, cached.RemainQuota)
+}
+
+func TestSynchronousReserveUsesCommittedQuotaAfterCacheHydration(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			if dialect != "sqlite" {
+				dsn := os.Getenv("TEST_MYSQL_DSN")
+				if dialect == "postgres" {
+					dsn = os.Getenv("TEST_POSTGRES_DSN")
+				}
+				if dsn == "" {
+					t.Skip("native test database DSN is not configured")
+				}
+				t.Setenv("RESERVATION_TEST_DSN", dsn)
+				db, dbType, err := chooseDB("RESERVATION_TEST_DSN", false)
+				require.NoError(t, err)
+				sqlDB, err := db.DB()
+				require.NoError(t, err)
+				sqlDB.SetMaxOpenConns(1)
+				previousDB, previousType := DB, common.MainDatabaseType()
+				DB = db
+				common.SetMainDatabaseType(dbType)
+				initCol()
+				t.Cleanup(func() {
+					DB = previousDB
+					common.SetMainDatabaseType(previousType)
+					initCol()
+					assert.NoError(t, sqlDB.Close())
+				})
+				require.NoError(t, DB.AutoMigrate(&User{}, &Token{}))
+			}
+
+			for _, batchEnabled := range []bool{false, true} {
+				t.Run(fmt.Sprintf("batch=%v", batchEnabled), func(t *testing.T) {
+					resetBatchUpdateTestState(t)
+					useUserCacheMiniRedis(t)
+					common.BatchUpdateEnabled = batchEnabled
+
+					user := createReserveTestUser(t, 0)
+					t.Cleanup(func() { assert.NoError(t, DB.Delete(&User{}, user.Id).Error) })
+					require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+						return creditTopUpQuota(tx, user.Id, 100, nil)
+					}))
+					// A reader can hydrate the committed balance before the credit path applies
+					// its post-commit cache delta. This is a valid ordering, without a timer race.
+					_, err := GetUserCache(user.Id)
+					require.NoError(t, err)
+					syncCreditUserQuotaCache(user.Id, 100, "test topup")
+
+					quota, err := GetUserQuota(user.Id, false)
+					require.NoError(t, err)
+					assert.Equal(t, 100, quota, "synchronous billing must read committed funds")
+					reserved, err := TryReserveUserQuota(user.Id, 150)
+					require.NoError(t, err)
+					assert.False(t, reserved, "a hydrated credit cannot authorize a second spend")
+					assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+					reserved, err = TryReserveUserQuota(user.Id, 60)
+					require.NoError(t, err)
+					assert.True(t, reserved)
+					assert.Equal(t, 40, getUserQuotaFromDB(t, user.Id))
+
+					token := createReserveTestToken(t, 20)
+					t.Cleanup(func() { assert.NoError(t, DB.Delete(&Token{}, token.Id).Error) })
+					_, err = GetTokenByKey(token.Key, true)
+					require.NoError(t, err)
+					// A previously hydrated key snapshot must not overrule a committed limit.
+					require.NoError(t, DB.Model(&token).Update("remain_quota", 10).Error)
+					reserved, err = TryReserveTokenQuota(token.Id, token.Key, 15, false)
+					require.NoError(t, err)
+					assert.False(t, reserved)
+					assert.Equal(t, 10, getTokenFromDB(t, token.Id).RemainQuota)
+					reserved, err = TryReserveTokenQuota(token.Id, token.Key, 6, false)
+					require.NoError(t, err)
+					assert.True(t, reserved)
+					assert.Equal(t, 4, getTokenFromDB(t, token.Id).RemainQuota)
+					_, err = cacheApplyTokenQuotaDelta(token.Id, token.Key, -20)
+					require.NoError(t, err)
+					validated, err := ValidateUserToken(token.Key)
+					require.NoError(t, err, "a stale cache cannot reject a funded synchronous key")
+					assert.Equal(t, 4, validated.RemainQuota)
+				})
+			}
+		})
+	}
 }

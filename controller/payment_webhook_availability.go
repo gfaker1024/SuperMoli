@@ -1,31 +1,34 @@
 package controller
 
 import (
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
+func stripeWalletPilotAllows(userID int) bool {
+	pilot := os.Getenv("STRIPE_WALLET_PILOT_USER_ID")
+	return pilot == "" || (userID > 0 && pilot == strconv.Itoa(userID))
+}
+
 func isPaymentComplianceConfirmed() bool {
 	return operation_setting.IsPaymentComplianceConfirmed()
 }
 
-func isStripeTopUpEnabled() bool {
+func isStripeTopUpEnabled(config setting.StripeConfig) bool {
 	if !isPaymentComplianceConfirmed() {
 		return false
 	}
-	return strings.TrimSpace(setting.StripeApiSecret) != "" &&
-		strings.TrimSpace(setting.StripeWebhookSecret) != "" &&
-		strings.TrimSpace(setting.StripePriceId) != ""
+	return strings.TrimSpace(config.APIKey) != "" &&
+		strings.TrimSpace(config.SigningSecret) != "" &&
+		strings.TrimSpace(config.PriceID) != ""
 }
 
-func isStripeWebhookConfigured() bool {
-	return strings.TrimSpace(setting.StripeWebhookSecret) != ""
-}
-
-func isStripeWebhookEnabled() bool {
-	return isStripeTopUpEnabled()
+func isStripeWebhookEnabled(config setting.StripeConfig) bool {
+	return strings.TrimSpace(config.SigningSecret) != ""
 }
 
 func isCreemTopUpEnabled() bool {

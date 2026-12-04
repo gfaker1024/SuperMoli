@@ -31,6 +31,7 @@ import (
 	"github.com/QuantumNous/new-api/router"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/setting"
 	_ "github.com/QuantumNous/new-api/setting/performance_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -198,13 +199,15 @@ func main() {
 	server.Use(middleware.Version())
 	server.Use(middleware.I18n())
 	middleware.SetUpLogger(server)
+	activationIndexPage := bytes.Clone(indexPage)
 	InjectUmamiAnalytics()
 	InjectGoogleAnalytics()
 
 	// 设置路由
 	router.SetRouter(server, router.WebAssets{
-		BuildFS:   buildFS,
-		IndexPage: indexPage,
+		BuildFS:             buildFS,
+		IndexPage:           indexPage,
+		ActivationIndexPage: activationIndexPage,
 	})
 	var port = os.Getenv("PORT")
 	if port == "" {
@@ -302,6 +305,9 @@ func InitResources() error {
 	common.InitEnv()
 
 	logger.SetupLogger()
+	if err := setting.InitStripeSecretFiles(); err != nil {
+		return err
+	}
 
 	// Initialize model settings
 	ratio_setting.InitRatioSettings()

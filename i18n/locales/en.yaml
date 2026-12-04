@@ -91,3 +91,8 @@ channel.upstream_update_added_models: "Added model examples (showing {{.Shown}}/
 channel.upstream_update_removed_models: "Removed model examples (showing {{.Shown}}/{{.Total}}): {{.Models}}"
 channel.upstream_update_failed_channels: "Failed channel IDs (showing {{.Shown}}/{{.Total}}): {{.Ids}}"
 channel.upstream_update_more_omitted: " ({{.Count}} more omitted)"
+
+email.onboarding.subject: "Activate your account"
+email.onboarding.instruction: "You requested account activation. Continue only if you made this request."
+email.onboarding.continue: "Continue activation"
+email.onboarding.expiry: "This link expires in 10 minutes. Do not share it. If unexpected, ignore this email."

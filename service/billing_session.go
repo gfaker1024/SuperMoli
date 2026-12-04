@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
@@ -392,6 +393,14 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 	}
 
 	pref := common.NormalizeBillingPreference(relayInfo.UserSetting.BillingPreference)
+	requiredSubscriptionId := 0
+	if value, ok := common.GetContextKey(c, constant.ContextKeyEnterpriseTrial); ok {
+		trial, valid := value.(*model.EnterpriseTrial)
+		if !valid || trial.UserId != relayInfo.UserId || trial.SubscriptionId == nil || trial.ExpiresAt <= model.GetDBTimestamp() {
+			return nil, types.NewErrorWithStatusCode(model.ErrEnterpriseTrialDenied, types.ErrorCodeInvalidRequest, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		pref, requiredSubscriptionId = "subscription_only", *trial.SubscriptionId
+	}
 
 	// 钱包路径需要先检查用户额度
 	tryWallet := func() (*BillingSession, *types.NewAPIError) {
@@ -433,10 +442,11 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 			relayInfo: relayInfo,
 			lang:      i18n.StatedLang(c),
 			funding: &SubscriptionFunding{
-				requestId: relayInfo.RequestId,
-				userId:    relayInfo.UserId,
-				modelName: relayInfo.GetBillingModelName(),
-				amount:    subConsume,
+				requiredSubscriptionId: requiredSubscriptionId,
+				requestId:              relayInfo.RequestId,
+				userId:                 relayInfo.UserId,
+				modelName:              relayInfo.GetBillingModelName(),
+				amount:                 subConsume,
 			},
 		}
 		// 必须传 subConsume 而非 preConsumedQuota，保证 SubscriptionFunding.amount、

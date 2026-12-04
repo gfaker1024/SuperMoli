@@ -340,6 +340,9 @@ func getWaffoPancakeBuyerIdentity(user *model.User) string {
 }
 
 func RequestWaffoPancakePay(c *gin.Context) {
+	if !requirePaymentCompliance(c) {
+		return
+	}
 	if !isWaffoPancakeTopUpEnabled() {
 		paymentError(c, common.NewMessage("Waffo Pancake configuration is incomplete"))
 		return

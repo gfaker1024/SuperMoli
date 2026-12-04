@@ -30,7 +30,7 @@ func confirmPaymentComplianceForTest(t *testing.T) {
 	paymentSetting.ComplianceTermsVersion = operation_setting.CurrentComplianceTermsVersion
 }
 
-func TestStripeWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {
+func TestStripeWebhookRemainsAvailableForIssuedOrders(t *testing.T) {
 	confirmPaymentComplianceForTest(t)
 	originalAPISecret := setting.StripeApiSecret
 	originalWebhookSecret := setting.StripeWebhookSecret
@@ -44,13 +44,15 @@ func TestStripeWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {
 	setting.StripeWebhookSecret = ""
 	setting.StripeApiSecret = "sk_test_123"
 	setting.StripePriceId = "price_123"
-	require.False(t, isStripeWebhookEnabled())
+	require.False(t, isStripeWebhookEnabled(setting.CurrentStripeConfig()))
 
 	setting.StripeWebhookSecret = "whsec_test"
-	require.True(t, isStripeWebhookEnabled())
+	require.True(t, isStripeWebhookEnabled(setting.CurrentStripeConfig()))
 
 	setting.StripePriceId = ""
-	require.False(t, isStripeWebhookEnabled())
+	require.True(t, isStripeWebhookEnabled(setting.CurrentStripeConfig()))
+	operation_setting.GetPaymentSetting().ComplianceConfirmed = false
+	require.True(t, isStripeWebhookEnabled(setting.CurrentStripeConfig()))
 }
 
 func TestCreemWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {

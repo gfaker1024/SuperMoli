@@ -50,6 +50,17 @@ func Distribute() func(c *gin.Context) {
 			abortWithOpenAiMessage(c, invalidRequestStatus(err), i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 			return
 		}
+		if value, ok := common.GetContextKey(c, constant.ContextKeyEnterpriseTrial); ok {
+			trial, valid := value.(*model.EnterpriseTrial)
+			group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+			if modelRequest.Group != "" {
+				group = modelRequest.Group
+			}
+			if !valid || !trial.AllowsModel(modelRequest.Model, group) {
+				abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorGroupAccessDenied))
+				return
+			}
+		}
 		_, pinned, _ := constraints.ResolvedPin()
 		if !pinned {
 			// Select a channel for the user

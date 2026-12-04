@@ -38,19 +38,22 @@ const (
 	VerificationScopeAccountDelete       = "account.delete"
 	// Administrative step-up scopes bind the managed user into the proof so a
 	// proof issued for one account cannot be replayed against another.
-	VerificationScopeAdminUserCreate       = "admin.user.create"
-	VerificationScopeAdminUserUpdate       = "admin.user.update"
-	VerificationScopeAdminUserDelete       = "admin.user.delete"
-	VerificationScopeAdminUserManage       = "admin.user.manage"
-	VerificationScopeAdminUserPasskeyReset = "admin.user.passkey.reset"
-	VerificationScopeAdminUserTwoFADisable = "admin.user.2fa.disable"
-	VerificationScopeAdminUserBindingClear = "admin.user.binding.clear"
-	verificationScopeAdminUserPrefix       = "admin.user."
+	VerificationScopeAdminUserCreate           = "admin.user.create"
+	VerificationScopeAdminUserUpdate           = "admin.user.update"
+	VerificationScopeAdminUserDelete           = "admin.user.delete"
+	VerificationScopeAdminUserManage           = "admin.user.manage"
+	VerificationScopeAdminUserPasskeyReset     = "admin.user.passkey.reset"
+	VerificationScopeAdminUserTwoFADisable     = "admin.user.2fa.disable"
+	VerificationScopeAdminUserBindingClear     = "admin.user.binding.clear"
+	VerificationScopeCorporatePurchaseConfirm  = "admin.corporate_purchase.confirm"
+	VerificationScopeCorporatePurchaseActivate = "admin.corporate_purchase.activate"
+	VerificationScopeEnterpriseTrialConvert    = "admin.enterprise_trial.convert"
+	verificationScopeAdminUserPrefix           = "admin.user."
 )
 
 // adminUserManageActions are the ManageUser actions that change a user's
 // status or role. Quota adjustments are not gated and deletion has its own scope.
-var adminUserManageActions = []string{"disable", "enable", "promote", "demote"}
+var adminUserManageActions = []string{"disable", "enable", "promote", "demote", "grant_referral", "revoke_referral", "set_referral_rate"}
 
 var (
 	ErrVerificationFailed         = errors.New("Verification failed. Please try again.")
@@ -87,8 +90,9 @@ type AdminUserContext struct {
 }
 
 type AdminUserManageContext struct {
-	UserID int    `json:"user_id"`
-	Action string `json:"action"`
+	RebateBps *int   `json:"rebate_bps,omitempty"`
+	UserID    int    `json:"user_id"`
+	Action    string `json:"action"`
 }
 
 // AdminUserBindingContext names exactly one binding: a built-in binding type
@@ -163,6 +167,36 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 	}
 	var normalized any
 	switch operation.Scope {
+	case VerificationScopeEnterpriseTrialConvert:
+		var context model.EnterpriseTrialConversion
+		if len(fields) != 4 || common.Unmarshal(operation.Context, &context) != nil {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		canonical, err := model.NormalizeEnterpriseTrialConversion(context)
+		if err != nil {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		normalized = canonical
+	case VerificationScopeCorporatePurchaseActivate:
+		var context model.EnterpriseFormalActivation
+		if len(fields) != 5 || common.Unmarshal(operation.Context, &context) != nil {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		canonical, err := model.NormalizeEnterpriseFormalActivation(context)
+		if err != nil {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		normalized = canonical
+	case VerificationScopeCorporatePurchaseConfirm:
+		var context model.CorporatePurchaseConfirmation
+		if len(fields) != 5 || common.Unmarshal(operation.Context, &context) != nil {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		canonical, err := model.NormalizeCorporatePurchaseConfirmation(context)
+		if err != nil {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		normalized = canonical
 	case VerificationScopeChannelKeyRead:
 		var context ChannelKeyReadContext
 		if len(fields) != 1 || common.Unmarshal(fields["channel_id"], &context.ChannelID) != nil || context.ChannelID <= 0 {
@@ -206,7 +240,13 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 		normalized = context
 	case VerificationScopeAdminUserManage:
 		var context AdminUserManageContext
-		if len(fields) != 2 || common.Unmarshal(operation.Context, &context) != nil || context.UserID <= 0 || !slices.Contains(adminUserManageActions, context.Action) {
+		if len(fields) < 2 || len(fields) > 3 || common.Unmarshal(operation.Context, &context) != nil || context.UserID <= 0 || !slices.Contains(adminUserManageActions, context.Action) {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		if context.RebateBps != nil && ((context.Action != "grant_referral" && context.Action != "set_referral_rate") || *context.RebateBps < 0 || *context.RebateBps > 10000) {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		if (len(fields) == 3 && context.RebateBps == nil) || (context.Action == "set_referral_rate" && context.RebateBps == nil) {
 			return VerificationBinding{}, ErrVerificationContextInvalid
 		}
 		normalized = context
@@ -330,7 +370,7 @@ func securityVerificationPolicy(scope string, state model.UserVerificationState)
 		VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete,
 		VerificationScopeAdminUserCreate, VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete,
 		VerificationScopeAdminUserManage, VerificationScopeAdminUserPasskeyReset,
-		VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear:
+		VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear, VerificationScopeCorporatePurchaseConfirm, VerificationScopeCorporatePurchaseActivate, VerificationScopeEnterpriseTrialConvert:
 		if scope == VerificationScopeAccountDelete && state.Role == common.RoleRootUser {
 			return nil, ErrVerificationForbidden
 		}
@@ -378,7 +418,7 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 	if scope == VerificationScopeChannelKeyRead && state.Role != common.RoleRootUser {
 		return nil, ErrVerificationForbidden
 	}
-	if strings.HasPrefix(scope, verificationScopeAdminUserPrefix) && state.Role < common.RoleAdminUser {
+	if (strings.HasPrefix(scope, verificationScopeAdminUserPrefix) || scope == VerificationScopeCorporatePurchaseConfirm || scope == VerificationScopeCorporatePurchaseActivate || scope == VerificationScopeEnterpriseTrialConvert) && state.Role < common.RoleAdminUser {
 		return nil, ErrVerificationForbidden
 	}
 	if err := requireAccessTokenVerificationScope(identity, scope); err != nil {
@@ -395,7 +435,7 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 			case VerificationScopeAccountBind, VerificationScopeAccountUnbind, VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete,
 				VerificationScopeAdminUserCreate, VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete,
 				VerificationScopeAdminUserManage, VerificationScopeAdminUserPasskeyReset,
-				VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear:
+				VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear, VerificationScopeCorporatePurchaseConfirm, VerificationScopeCorporatePurchaseActivate, VerificationScopeEnterpriseTrialConvert:
 				methods[i].Available, methods[i].Reason = false, "Password authentication is disabled."
 			}
 		}

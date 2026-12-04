@@ -12,8 +12,11 @@ import (
 
 var StartTime = time.Now().Unix() // unit: second
 var Version = "v0.0.0"            // this hard coding will be replaced automatically when building, no need to manually change
-var SystemName = "New API"
+// SuperMoli product defaults; New API / QuantumNous attribution is retained.
+// Persisted native site options remain authoritative for existing deployments.
+var SystemName = "SuperMoli"
 var Footer = ""
+// Keep the native empty-logo contract: the frontend supplies its bundled mark.
 var Logo = ""
 var TopUpLink = ""
 

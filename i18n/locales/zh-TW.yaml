@@ -92,3 +92,8 @@ channel.upstream_update_added_models: "新增模型範例（顯示 {{.Shown}}/{{
 channel.upstream_update_removed_models: "刪除模型範例（顯示 {{.Shown}}/{{.Total}}）：{{.Models}}"
 channel.upstream_update_failed_channels: "失敗管道 ID（顯示 {{.Shown}}/{{.Total}}）：{{.Ids}}"
 channel.upstream_update_more_omitted: "（其餘 {{.Count}} 個已省略）"
+
+email.onboarding.subject: "啟用您的帳戶"
+email.onboarding.instruction: "您申請了帳戶啟用。僅在您本人提出申請時繼續操作。"
+email.onboarding.continue: "繼續啟用"
+email.onboarding.expiry: "此連結10分鐘內有效，請勿轉寄。若非本人申請，請忽略此郵件。"
