@@ -1,0 +1,11 @@
+---
+description: SuperMoli cross-AI governance pointer
+alwaysApply: true
+---
+
+Before planning, coding, or reviewing in this repository, read `AGENTS.md` and `REVIEW.md` at the repository root and follow every rule there.
+
+- For `web/` changes, also read `web/AGENTS.md`.
+- For billing/payment changes, also read `.agents/rules/billing.md` and `docs/dev/payment-security.md`.
+- For upstream synchronization, also read `docs/dev/upstream-sync.md` and `docs/dev/upstream-registry.json`.
+- Never commit secrets, personal contact info, production domains, or private ops data to this public repository.

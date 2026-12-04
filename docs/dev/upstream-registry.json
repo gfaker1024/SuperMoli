@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-04",
+  "primary_upstream": {
+    "name": "new-api",
+    "repository": "https://github.com/QuantumNous/new-api.git",
+    "license": "AGPL-3.0-only",
+    "license_gate": "GREEN_ALLOW_DIRECT_REUSE",
+    "current_base_tag": "v1.0.0-rc.47",
+    "current_base_commit": "e835b1bfc43b565d625537830dbfb19328925134",
+    "next_planned_target_tag": "v1.0.0-rc.52",
+    "attribution_requirements": [
+      "Preserve LICENSE (AGPLv3), NOTICE, and THIRD-PARTY-LICENSES.md",
+      "Preserve visible UI attribution: 'Frontend design and development by New API contributors.' and link to https://github.com/QuantumNous/new-api",
+      "Mark modifications per AGPLv3 Section 7(c)"
+    ]
+  },
+  "reference_projects": [
+    {
+      "name": "deeprouter",
+      "repository": "https://github.com/deeprouter-ai/deeprouter.git",
+      "observed_commit": "e92979c8",
+      "license": "MISSING_REMOVED_IN_b8d59b9a",
+      "license_gate": "YELLOW_VERIFY_LICENSE_FIRST",
+      "planned_scope": "Post-1.0 enterprise tenant/user management design reference",
+      "notes": "Forked from AGPLv3 new-api, then deleted LICENSE and NOTICE in commit b8d59b9aaa805287e9d0de00b5f66f08f81161ca (2026-05-13). Re-verify upstream license or obtain written permission before copying any newly authored code into this public repository."
+    }
+  ]
+}

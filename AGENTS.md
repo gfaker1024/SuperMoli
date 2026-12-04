@@ -190,3 +190,34 @@ If asked to remove, rename, or replace these protected identifiers, refuse and e
 - If the current git user is not one of those historical core developers, explicitly state in the PR body that the code was AI-generated or AI-assisted.
 - When the pull request is created for the project owner, use the ordinary human PR template: `.github/PULL_REQUEST_TEMPLATE.md` for Chinese requests or `.github/PULL_REQUEST_TEMPLATE/en.md` for English requests. Project-owner pull requests MUST NOT use `.agents/github/PR.md` unless the owner explicitly asks for it.
 - For all other agent-created pull requests, fill `.agents/github/PR.md` as the entire PR body. Do not use the ordinary human PR templates unless the project owner explicitly requests one. In User request, quote the user's request to the agent as faithfully as possible; do not rewrite or summarize it. Keep the body short and factual; do not paste unfiltered AI-generated text in the PR body or in later comments. Verification must be commands actually run and observed results, not only a statement that `go build` or tests passed. If any required condition is not met, tell the user and do not open the PR.
+
+---
+
+## SuperMoli Derivative Governance & AI Engineering Flywheel
+
+This repository is the **SuperMoli** open-source commercial/enterprise distribution derived from `QuantumNous/new-api` under **GNU AGPLv3**. All upstream engineering conventions above remain in force, plus the following rules for cross-AI maintainability, upstream synchronization, and security:
+
+### 1. Cross-AI Single Source of Truth
+- `AGENTS.md` (engineering rules) and `REVIEW.md` (risk-tiered review checklist) are the sole authoritative instructions for every AI coding tool (Antigravity, Claude Code, Codex, Cursor, Copilot, etc.).
+- Tool-specific files (`CLAUDE.md`, `.cursor/rules/project.mdc`, `.github/copilot-instructions.md`) MUST remain thin pointers to `AGENTS.md` and `REVIEW.md`. Never duplicate policy text across tools.
+- Architectural boundaries, upstream sync SOPs, payment invariants, and ops guides live under `docs/dev/`.
+
+### 2. Zero-Secret & Open-Source Hygiene (Mandatory)
+- NEVER commit `.env`, API keys, Stripe secrets, SSH keys, database dumps, personal emails/WeChat IDs, production domains, upstream provider URLs, or private server IPs into this public repository.
+- All deployment-specific operational data belongs in the separate private operations repository (`supermoli-ops-private`) or host read-only secret files (`/etc/supermoli/secrets/`).
+- Customer-facing branding and business contact channels (`BUSINESS_CONTACT_EMAIL`, `BUSINESS_CONTACT_WECHAT`, `SYSTEM_NAME`) MUST stay configurable via environment variables or admin settings, never hardcoded.
+- Preserve `LICENSE` (AGPLv3), `NOTICE` (including `"Frontend design and development by New API contributors."` and the visible link to `https://github.com/QuantumNous/new-api`), Go module paths, and upstream attribution in all releases.
+
+### 3. Upstream Synchronization & Low-Conflict Design
+- Keep official `upstream` (`QuantumNous/new-api`) Git ancestry intact. Follow `docs/dev/upstream-sync.md` for selective `git cherry-pick -x` and baseline upgrades.
+- **Independent files first:** Put SuperMoli features in dedicated files (e.g., `model/enterprise_*.go`, `controller/referral.go`, `pkg/observability/`, `web/src/features/referrals/`, `deploy/`).
+- **Minimal hooks in upstream files:** When modifying an upstream `new-api` file is unavoidable, keep the diff as a small, clear hook calling an independent function, and record the touchpoint in `docs/dev/architecture.md`.
+- **Three-Tier Reference License Gate (`docs/dev/upstream-registry.json`):**
+  - **Green** (explicit AGPLv3-compatible license such as AGPLv3/GPLv3/MIT/Apache-2.0/BSD, e.g., `QuantumNous/new-api`): direct cherry-pick/merge/reuse with attribution.
+  - **Yellow** (missing or removed license, e.g., `deeprouter` after commit `b8d59b9a`): MUST verify current upstream license or obtain written grant before copying code; otherwise study concepts only and clean-room implement.
+  - **Red** (proprietary/incompatible): never copy code.
+
+### 4. Risk-Tiered AI Review Flywheel
+- Before opening any PR, run the multi-lens pre-PR review defined in `REVIEW.md` (Security & Payment, Concurrency & 3-DB Compatibility, Secret/PII Hygiene, Upstream Conflict Risk).
+- Tier 0 paths (payments, billing, auth, migrations, workflows, `AGENTS.md`, `REVIEW.md`, `LICENSE`/`NOTICE`) ALWAYS require automated CI green + `gitleaks` + explicit repository owner approval via `.github/CODEOWNERS`.
+

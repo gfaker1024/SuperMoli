@@ -1,16 +1,13 @@
-# CLAUDE.md — Project Conventions for new-api
+# CLAUDE.md — Claude Code Entrypoint
 
-## MANDATORY: Read AGENTS.md with the Read tool
+## MANDATORY: Read AGENTS.md and REVIEW.md First
 
-Do not treat `@AGENTS.md` as loaded. Claude Code does not reliably inline that import.
+Do not treat `@AGENTS.md` as loaded. Before planning, coding, reviewing, or answering repository questions, you MUST use the Read tool on:
+1. `AGENTS.md` (single source of truth for engineering, billing, database, frontend, and open-source rules)
+2. `REVIEW.md` (risk-tiered pre-PR review checklist)
 
-Before any planning, coding, reviewing, or answering a project question, you MUST call the Read tool on the repo-root file `AGENTS.md` and wait for the full contents. This is the first action of every session and every new task.
-
-Rules:
-
-- Do not start from memory, summaries, or this file alone.
-- Do not skip the Read because a previous turn mentioned AGENTS.md.
-- Do not replace the Read with a grep, glob, or partial skim.
-- After reading, follow every rule in `AGENTS.md` for the rest of the work.
-- If the task touches `web/`, also Read `web/AGENTS.md` before editing frontend files.
-- If the task touches billing as defined under **Billing rules (mandatory read gate)** in `AGENTS.md`, also Read `.agents/rules/billing.md` in full before planning or editing. Tasks outside that definition may skip it.
+Additional mandatory read gates when applicable:
+- Touching `web/` -> Read `web/AGENTS.md` and `.agents/skills/shadcn-ui/SKILL.md`.
+- Touching frontend i18n -> Read `.agents/skills/i18n-translate/SKILL.md`.
+- Touching billing/payment/quota -> Read `.agents/rules/billing.md` and `docs/dev/payment-security.md`.
+- Syncing upstream `new-api` or reference repos -> Read `docs/dev/upstream-sync.md` and `docs/dev/upstream-registry.json`.

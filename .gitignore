@@ -71,3 +71,9 @@ __pycache__/
 *.db-wal
 # Retained generated reports from the previous frontend.
 /web/src/i18n/locales/_reports/
+
+# Track cross-AI Cursor entrypoint while keeping local Cursor scratch ignored
+!.cursor/
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/project.mdc

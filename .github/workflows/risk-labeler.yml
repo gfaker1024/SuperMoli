@@ -1,0 +1,81 @@
+name: Risk-Tier PR Gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  classify-risk:
+    name: Classify PR Risk Tier (REVIEW.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Evaluate changed files against Tier 0 paths
+        id: risk
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          CHANGED="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          TIER0_HITS="$(echo "$CHANGED" | grep -E '^(controller/(.*topup.*|.*stripe.*|.*subscription.*|payment.*|corporate_purchase\.go|enterprise_trial\.go|referral\.go|onboarding.*|misc\.go)|model/(topup\.go|subscription\.go|stripe.*|referral.*|enterprise.*|corporate_purchase\.go|option\.go)|middleware/(auth.*|enterprise_trial\.go)|service/(.*quota.*|.*billing.*|waffo.*)|common/(quota_math\.go|url_validator\.go)|\.github/workflows/|AGENTS\.md$|REVIEW\.md$|LICENSE$|NOTICE$)' || true)"
+          if [[ -n "$TIER0_HITS" ]]; then
+            echo "tier=tier-0-critical" >> "$GITHUB_OUTPUT"
+            {
+              echo "hits<<EOF"
+              echo "$TIER0_HITS"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "tier=standard" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Post Tier 0 Review Checklist Reminder
+        if: steps.risk.outputs.tier == 'tier-0-critical'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const hits = `${{ steps.risk.outputs.hits }}`.trim().split('\n').filter(Boolean);
+            const marker = '<!-- supermoli-risk-tier-bot -->';
+            const body = [
+              marker,
+              '### :shield: Tier 0 Critical Path Change Detected (`REVIEW.md`)',
+              '',
+              'This PR modifies sensitive payment, billing, authentication, schema, or governance files:',
+              ...hits.map(f => `- \`${f}\``),
+              '',
+              '**Required before merge:**',
+              '- [ ] Local multi-lens AI pre-review completed (`REVIEW.md` Lenses A–D)',
+              '- [ ] CI (`backend`, `frontend`) and Security (`gitleaks`, hygiene guard) checks are green',
+              '- [ ] Plain-language financial/security impact & rollback note included in PR description',
+              '- [ ] Explicit repository owner approval (`CODEOWNERS`)',
+              '',
+              '_Optional extension slot: connect a cloud AI PR Reviewer workflow here once ready._'
+            ].join('\n');
+
+            const comments = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.data.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

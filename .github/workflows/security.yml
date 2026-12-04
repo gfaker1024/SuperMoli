@@ -1,0 +1,58 @@
+name: Security & Secret Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  pii-and-hygiene-guard:
+    name: Repository Hygiene & Live-Secret Pattern Guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fail if forbidden private artifacts or live keys are tracked
+        run: |
+          if git ls-files | grep -E '^(\.local/|local-backups/|secrets/|review/|commercial_chain_audit_report\.md|\.env$|\.env\.production)'; then
+            echo "ERROR: Forbidden private/local file tracked in public repository!"
+            exit 1
+          fi
+          if git grep -n -E '(sk_live_[A-Za-z0-9]{16,}|rk_live_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)' -- ':!*_test.go' ':!*.test.ts' ':!*.test.tsx'; then
+            echo "ERROR: Potential live secret detected in tracked source!"
+            exit 1
+          fi
+
+  govulncheck:
+    name: Go Vulnerability Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./... || true
