@@ -1,0 +1,135 @@
+# =============================================================================
+# SuperMoli Production Docker Compose (Hardened for 4GB Lightsail / 100+ users)
+# Usage: docker compose --env-file /etc/supermoli/.env -f deploy/compose.prod.yaml up -d
+# =============================================================================
+name: supermoli-prod
+
+services:
+  init-data:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable release image}
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    pids_limit: 16
+    network_mode: none
+    entrypoint: [/bin/sh, -ec]
+    command: ["mkdir -p /data/logs && chown 10001:10001 /data /data/logs && chmod 0700 /data /data/logs"]
+    volumes:
+      - app-data:/data
+    restart: "no"
+
+  supermoli:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable release image}
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1536m
+    pids_limit: 256
+    restart: unless-stopped
+    command: [--log-dir, /data/logs]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      SQL_DSN: postgresql://${POSTGRES_USER:-supermoli}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-supermoli}?sslmode=disable
+      REDIS_CONN_STRING: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
+      CRYPTO_SECRET: ${CRYPTO_SECRET:?Set CRYPTO_SECRET}
+      SESSION_COOKIE_SECURE: "true"
+      SESSION_COOKIE_TRUSTED_URL: ${SESSION_COOKIE_TRUSTED_URL:?Set SESSION_COOKIE_TRUSTED_URL}
+      BUSINESS_CONTACT_EMAIL: ${BUSINESS_CONTACT_EMAIL:-}
+      BUSINESS_CONTACT_WECHAT: ${BUSINESS_CONTACT_WECHAT:-}
+      CHANNEL_TEST_ENABLED: "false"
+      BATCH_UPDATE_ENABLED: "false"
+      GOMEMLIMIT: 1200MiB
+      SQL_MAX_OPEN_CONNS: "25"
+      SQL_MAX_IDLE_CONNS: "5"
+      ONBOARDING_INVITE_ONLY: ${ONBOARDING_INVITE_ONLY:-true}
+      ONBOARDING_INVITES_ENABLED: ${ONBOARDING_INVITES_ENABLED:-true}
+      ONBOARDING_SIGNUP_ENABLED: ${ONBOARDING_SIGNUP_ENABLED:-true}
+      ONBOARDING_REFERRAL_ENABLED: ${ONBOARDING_REFERRAL_ENABLED:-false}
+      REFERRAL_REWARDS_ENABLED: ${REFERRAL_REWARDS_ENABLED:-false}
+      ENTERPRISE_TRIAL_ENABLED: ${ENTERPRISE_TRIAL_ENABLED:-false}
+      CORPORATE_PURCHASE_ENABLED: ${CORPORATE_PURCHASE_ENABLED:-false}
+      ACCOUNT_PASSWORD_RECOVERY_ENABLED: ${ACCOUNT_PASSWORD_RECOVERY_ENABLED:-false}
+      ACCOUNT_EMAIL_BINDING_ENABLED: ${ACCOUNT_EMAIL_BINDING_ENABLED:-false}
+      WAFFO_PANCAKE_TEST_MODE: ${WAFFO_PANCAKE_TEST_MODE:-false}
+      STRIPE_API_SECRET_FILE: ${STRIPE_API_SECRET_FILE:-}
+      STRIPE_WEBHOOK_SECRET_FILE: ${STRIPE_WEBHOOK_SECRET_FILE:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - app-data:/data
+      - ${STRIPE_SECRETS_DIR:-/etc/supermoli/secrets}:/run/secrets:ro
+    tmpfs:
+      - "/tmp:rw,nosuid,noexec,size=128m,mode=1777"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/api/status]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 15s
+    depends_on:
+      init-data:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [backend, edge]
+
+  postgres:
+    image: postgres:16-alpine
+    user: "70:70"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1024m
+    pids_limit: 128
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-supermoli}
+      POSTGRES_DB: ${POSTGRES_DB:-supermoli}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    tmpfs:
+      - "/tmp:rw,nosuid,noexec,size=128m,mode=1777"
+      - "/var/run/postgresql:rw,nosuid,noexec,size=16m,uid=70,gid=70,mode=775"
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U ${POSTGRES_USER:-supermoli} -d ${POSTGRES_DB:-supermoli}"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 64
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}", "--maxmemory", "192mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    tmpfs:
+      - "/data:rw,nosuid,noexec,size=32m"
+    healthcheck:
+      test: [CMD-SHELL, "redis-cli -a \"$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+    networks: [backend]
+
+volumes:
+  app-data:
+  postgres-data:
+
+networks:
+  backend:
+    internal: true
+  edge:

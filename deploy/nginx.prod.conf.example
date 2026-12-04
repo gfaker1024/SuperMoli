@@ -1,0 +1,84 @@
+# =============================================================================
+# SuperMoli Production Nginx Template (Cloudflare Proxied + SSE Streaming Safe)
+# Replace api.example.com and certificate paths in your private ops repo.
+# Restrict AWS Lightsail Firewall port 443 ONLY to Cloudflare IP ranges!
+# =============================================================================
+
+log_format supermoli_trace '$remote_addr - $host [$time_local] "$request" '
+                           '$status $body_bytes_sent rt=$request_time '
+                           'req_id=$upstream_http_x_request_id cf_ray=$http_cf_ray';
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name api.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name api.example.com;
+
+    # Use Cloudflare Origin CA Certificate (SSL/TLS mode: Full (strict))
+    ssl_certificate     /etc/nginx/certs/origin.pem;
+    ssl_certificate_key /etc/nginx/certs/origin.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 10m;
+
+    access_log /var/log/nginx/supermoli-access.log supermoli_trace;
+    error_log  /var/log/nginx/supermoli-error.log warn;
+
+    # Restore visitor IP from Cloudflare (maintain current Cloudflare IP ranges)
+    real_ip_header CF-Connecting-IP;
+    real_ip_recursive on;
+
+    # Global security headers
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    client_max_body_size 25m;
+
+    # Activation page: strip referrer and disable caching
+    location = /activate {
+        add_header Cache-Control "no-store" always;
+        add_header Referrer-Policy "no-referrer" always;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    # AI API relay endpoints: disable buffering for smooth SSE streaming
+    location ~ ^/(v1|pg)/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding on;
+        proxy_connect_timeout 30s;
+        proxy_send_timeout 300s;
+        proxy_read_timeout 300s;
+    }
+
+    # Dashboard, management API, and Stripe webhook
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+    }
+}
