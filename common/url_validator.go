@@ -27,7 +27,14 @@ func ValidateRedirectURL(rawURL string) error {
 		return fmt.Errorf("invalid URL scheme: only http and https are allowed")
 	}
 
+	if parsedURL.User != nil {
+		return fmt.Errorf("invalid URL: userinfo is not allowed")
+	}
+
 	domain := strings.ToLower(parsedURL.Hostname())
+	if domain == "" {
+		return fmt.Errorf("invalid URL: missing host")
+	}
 
 	for _, trustedDomain := range constant.TrustedRedirectDomains {
 		if domain == trustedDomain || strings.HasSuffix(domain, "."+trustedDomain) {

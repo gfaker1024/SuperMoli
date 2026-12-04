@@ -89,7 +89,7 @@ export function BillingHistoryDialog({
     handleSearch,
     handleCompleteOrder,
     refresh,
-  } = useBillingHistory()
+  } = useBillingHistory({ enabled: open })
 
   const [confirmTradeNo, setConfirmTradeNo] = useState<string | null>(null)
   const [purchaseUser, setPurchaseUser] = useState<number | null>(null)

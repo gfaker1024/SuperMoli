@@ -1,10 +1,12 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Calcium-Ion/go-epay/epay"
@@ -14,7 +16,24 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
+
+func verifyEpaySubscriptionOrderMoney(tradeNo string, rawMoney string) error {
+	order := model.GetSubscriptionOrderByTradeNo(tradeNo)
+	if order == nil || order.PaymentProvider != model.PaymentProviderEpay {
+		return model.ErrSubscriptionOrderNotFound
+	}
+	paidMoney, err := decimal.NewFromString(strings.TrimSpace(rawMoney))
+	if err != nil || !paidMoney.GreaterThan(decimal.Zero) {
+		return model.ErrPaymentAmountMismatch
+	}
+	expectedMoney := decimal.NewFromFloat(order.Money).Round(2)
+	if !expectedMoney.GreaterThan(decimal.Zero) || !paidMoney.Round(2).Equal(expectedMoney) {
+		return model.ErrPaymentAmountMismatch
+	}
+	return nil
+}
 
 type SubscriptionEpayPayRequest struct {
 	PlanId        int    `json:"plan_id"`
@@ -116,6 +135,10 @@ func SubscriptionRequestEpay(c *gin.Context) {
 }
 
 func SubscriptionEpayNotify(c *gin.Context) {
+	if !isEpayWebhookEnabled() {
+		_, _ = c.Writer.Write([]byte("fail"))
+		return
+	}
 	var params map[string]string
 
 	if c.Request.Method == "POST" {
@@ -160,6 +183,15 @@ func SubscriptionEpayNotify(c *gin.Context) {
 	LockOrder(verifyInfo.ServiceTradeNo)
 	defer UnlockOrder(verifyInfo.ServiceTradeNo)
 
+	if err := verifyEpaySubscriptionOrderMoney(verifyInfo.ServiceTradeNo, verifyInfo.Money); err != nil {
+		if errors.Is(err, model.ErrSubscriptionOrderNotFound) || errors.Is(err, model.ErrPaymentAmountMismatch) {
+			_, _ = c.Writer.Write([]byte("fail"))
+			return
+		}
+		_, _ = c.Writer.Write([]byte("fail"))
+		return
+	}
+
 	if err := model.CompleteSubscriptionOrder(verifyInfo.ServiceTradeNo, common.GetJsonString(verifyInfo), model.PaymentProviderEpay, verifyInfo.Type); err != nil {
 		_, _ = c.Writer.Write([]byte("fail"))
 		return
@@ -171,6 +203,10 @@ func SubscriptionEpayNotify(c *gin.Context) {
 // SubscriptionEpayReturn handles browser return after payment.
 // It verifies the payload and completes the order, then redirects to console.
 func SubscriptionEpayReturn(c *gin.Context) {
+	if !isEpayWebhookEnabled() {
+		c.Redirect(http.StatusFound, paymentReturnPath("/wallet?pay=fail"))
+		return
+	}
 	var params map[string]string
 
 	if c.Request.Method == "POST" {
@@ -209,6 +245,10 @@ func SubscriptionEpayReturn(c *gin.Context) {
 	if verifyInfo.TradeStatus == epay.StatusTradeSuccess {
 		LockOrder(verifyInfo.ServiceTradeNo)
 		defer UnlockOrder(verifyInfo.ServiceTradeNo)
+		if err := verifyEpaySubscriptionOrderMoney(verifyInfo.ServiceTradeNo, verifyInfo.Money); err != nil {
+			c.Redirect(http.StatusFound, paymentReturnPath("/wallet?pay=fail"))
+			return
+		}
 		if err := model.CompleteSubscriptionOrder(verifyInfo.ServiceTradeNo, common.GetJsonString(verifyInfo), model.PaymentProviderEpay, verifyInfo.Type); err != nil {
 			c.Redirect(http.StatusFound, paymentReturnPath("/wallet?pay=fail"))
 			return

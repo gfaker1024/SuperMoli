@@ -230,7 +230,11 @@ export function usePayment(
 
         // Handle Stripe payment
         if (isStripe && response.data?.pay_link) {
-          window.open(response.data.pay_link as string, '_blank')
+          const payLink = response.data.pay_link as string
+          const popup = window.open(payLink, '_blank', 'noopener,noreferrer')
+          if (!popup) {
+            window.location.assign(payLink)
+          }
           toast.success(i18next.t('Redirecting to payment page...'))
           return true
         }

@@ -28,13 +28,17 @@ import { UserAuthForm } from './components/user-auth-form'
 export function SignIn() {
   const { t } = useTranslation()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
-  const { status, loading, error } = useStatus()
+  const { status, statusVerified } = useStatus()
   const referralRegistrationEnabled =
-    !loading &&
-    !error &&
+    statusVerified &&
     !status?.self_use_mode_enabled &&
     status?.onboarding_signup_enabled === true &&
     status?.referral_registration_enabled === true
+  const publicRegistrationEnabled =
+    statusVerified &&
+    !status?.self_use_mode_enabled &&
+    status?.register_enabled === true &&
+    status?.onboarding_invite_only === false
 
   return (
     <AuthLayout>
@@ -53,9 +57,7 @@ export function SignIn() {
               </Link>
             </p>
           )}
-          {!referralRegistrationEnabled &&
-            !status?.self_use_mode_enabled &&
-            status?.register_enabled !== false && (
+          {!referralRegistrationEnabled && publicRegistrationEnabled && (
               <p className='text-muted-foreground text-left text-sm sm:text-base'>
                 {t("Don't have an account?")}{' '}
                 <Link

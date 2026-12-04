@@ -1459,7 +1459,13 @@ func PreConsumeUserSubscriptionForID(requestId string, userId int, modelName str
 				PreConsumed:        amount,
 				Status:             "consumed",
 			}
+			if err := tx.SavePoint("sp_sub_preconsume").Error; err != nil {
+				return err
+			}
 			if err := tx.Create(record).Error; err != nil {
+				if rbErr := tx.RollbackTo("sp_sub_preconsume").Error; rbErr != nil {
+					return err
+				}
 				var dup SubscriptionPreConsumeRecord
 				if err2 := tx.Where("request_id = ?", requestId).First(&dup).Error; err2 == nil {
 					if requiredSubscriptionId > 0 && (dup.UserId != userId || dup.UserSubscriptionId != requiredSubscriptionId) {
@@ -1468,11 +1474,15 @@ func PreConsumeUserSubscriptionForID(requestId string, userId int, modelName str
 					if dup.Status == "refunded" {
 						return errors.New("subscription pre-consume already refunded")
 					}
-					returnValue.UserSubscriptionId = sub.Id
+					var dupSub UserSubscription
+					if err3 := tx.Where("id = ?", dup.UserSubscriptionId).First(&dupSub).Error; err3 != nil {
+						return err3
+					}
+					returnValue.UserSubscriptionId = dupSub.Id
 					returnValue.PreConsumed = dup.PreConsumed
-					returnValue.AmountTotal = sub.AmountTotal
-					returnValue.AmountUsedBefore = sub.AmountUsed
-					returnValue.AmountUsedAfter = sub.AmountUsed
+					returnValue.AmountTotal = dupSub.AmountTotal
+					returnValue.AmountUsedBefore = dupSub.AmountUsed
+					returnValue.AmountUsedAfter = dupSub.AmountUsed
 					return nil
 				}
 				return err

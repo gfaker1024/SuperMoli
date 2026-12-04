@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"github.com/thanhpk/randstr"
 	waffo "github.com/waffo-com/waffo-go"
 	"github.com/waffo-com/waffo-go/config"
@@ -393,12 +394,21 @@ func WaffoWebhook(c *gin.Context) {
 	}
 }
 
+func isWaffoTerminalFailureStatus(status string) bool {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "PAY_FAIL", "PAY_FAILED", "FAILED", "CLOSED", "EXPIRED", "CANCELED", "CANCELLED":
+		return true
+	default:
+		return false
+	}
+}
+
 // handleWaffoPayment 处理支付完成通知
 func handleWaffoPayment(c *gin.Context, wh *core.WebhookHandler, result *core.PaymentNotificationResult) {
 	if result.OrderStatus != "PAY_SUCCESS" {
 		logger.LogInfo(c.Request.Context(), common.LogText("Waffo order not successful, top-up skipped trade_no=%s order_status=%s client_ip=%s", result.MerchantOrderID, result.OrderStatus, c.ClientIP()))
-		// 终态失败订单标记为 failed，避免永远停在 pending
-		if result.MerchantOrderID != "" {
+		// 仅终态失败订单标记为 failed，避免中间态误判导致后续 PAY_SUCCESS 漏入账
+		if result.MerchantOrderID != "" && isWaffoTerminalFailureStatus(result.OrderStatus) {
 			if err := model.UpdatePendingTopUpStatus(result.MerchantOrderID, model.PaymentProviderWaffo, common.TopUpStatusFailed); err != nil &&
 				!errors.Is(err, model.ErrTopUpNotFound) &&
 				!errors.Is(err, model.ErrTopUpStatusInvalid) {
@@ -410,6 +420,21 @@ func handleWaffoPayment(c *gin.Context, wh *core.WebhookHandler, result *core.Pa
 	}
 
 	merchantOrderId := result.MerchantOrderID
+	topUp := model.GetTopUpByTradeNo(merchantOrderId)
+	if topUp == nil || topUp.PaymentProvider != model.PaymentProviderWaffo {
+		logger.LogWarn(c.Request.Context(), common.LogText("Waffo top-up order not found trade_no=%s client_ip=%s", merchantOrderId, c.ClientIP()))
+		sendWaffoWebhookResponse(c, wh, false, "order not found")
+		return
+	}
+	if strings.TrimSpace(result.OrderAmount) != "" {
+		paidAmount, err := decimal.NewFromString(strings.TrimSpace(result.OrderAmount))
+		expectedAmount := decimal.NewFromFloat(topUp.Money).Round(2)
+		if err != nil || !paidAmount.GreaterThan(decimal.Zero) || !paidAmount.Round(2).Equal(expectedAmount) {
+			logger.LogWarn(c.Request.Context(), common.LogText("Waffo top-up amount mismatch trade_no=%s expected=%s actual=%q client_ip=%s", merchantOrderId, expectedAmount.StringFixed(2), result.OrderAmount, c.ClientIP()))
+			sendWaffoWebhookResponse(c, wh, false, "amount mismatch")
+			return
+		}
+	}
 
 	LockOrder(merchantOrderId)
 	defer UnlockOrder(merchantOrderId)

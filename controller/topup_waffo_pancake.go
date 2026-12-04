@@ -219,10 +219,14 @@ func CreateWaffoPancakePair(c *gin.Context) {
 // Doubles as a credential probe (a successful 200 proves the resolved creds
 // authenticate). See resolveWaffoPancakeAdminCreds for credential resolution.
 func ListWaffoPancakeCatalog(c *gin.Context) {
-	// Missing query creds mean "use persisted creds".
+	// Never accept private keys over GET query strings (they leak into access logs).
+	if strings.TrimSpace(c.Query("private_key")) != "" {
+		paymentError(c, common.NewMessage("Private keys cannot be sent in query parameters"))
+		return
+	}
 	merchantID, privateKey := resolveWaffoPancakeAdminCreds(
 		strings.TrimSpace(c.Query("merchant_id")),
-		strings.TrimSpace(c.Query("private_key")),
+		"",
 	)
 	if merchantID == "" || privateKey == "" {
 		paymentError(c, common.NewMessage("Waffo Pancake credentials are not configured"))
@@ -382,14 +386,17 @@ func RequestWaffoPancakePay(c *gin.Context) {
 
 	tradeNo := fmt.Sprintf("WAFFO_PANCAKE-%d-%d-%s", id, time.Now().UnixMilli(), randstr.String(6))
 	topUp := &model.TopUp{
-		UserId:          id,
-		Amount:          normalizeWaffoPancakeTopUpAmount(req.Amount),
-		Money:           payMoney,
-		TradeNo:         tradeNo,
-		PaymentMethod:   model.PaymentMethodWaffoPancake,
-		PaymentProvider: model.PaymentProviderWaffoPancake,
-		CreateTime:      time.Now().Unix(),
-		Status:          common.TopUpStatusPending,
+		UserId:             id,
+		Amount:             normalizeWaffoPancakeTopUpAmount(req.Amount),
+		Money:              payMoney,
+		PaymentAmount:      decimal.NewFromFloat(payMoney).Mul(decimal.NewFromInt(100)).Round(0).IntPart(),
+		PaymentCurrency:    "USD",
+		PaymentEnvironment: service.WaffoPancakeExpectedEnv(),
+		TradeNo:            tradeNo,
+		PaymentMethod:      model.PaymentMethodWaffoPancake,
+		PaymentProvider:    model.PaymentProviderWaffoPancake,
+		CreateTime:         time.Now().Unix(),
+		Status:             common.TopUpStatusPending,
 	}
 	if err := topUp.Insert(); err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Waffo Pancake failed to create top-up order user_id=%d trade_no=%s amount=%d error=%q", id, tradeNo, req.Amount, err.Error()))
@@ -448,6 +455,14 @@ func WaffoPancakeWebhook(c *gin.Context) {
 			expectedEnv, c.Request.RequestURI, c.ClientIP(),
 		))
 		c.String(http.StatusNotFound, "unknown env")
+		return
+	}
+	if expectedEnv != service.WaffoPancakeExpectedEnv() {
+		logger.LogWarn(c.Request.Context(), common.LogText(
+			"Waffo Pancake webhook rejected reason=env_mismatch path_env=%q deployment_env=%q client_ip=%s",
+			expectedEnv, service.WaffoPancakeExpectedEnv(), c.ClientIP(),
+		))
+		c.String(http.StatusForbidden, "environment mismatch")
 		return
 	}
 

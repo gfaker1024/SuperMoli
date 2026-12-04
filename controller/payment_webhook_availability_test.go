@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -8,13 +9,17 @@ import (
 	"testing"
 
 	"github.com/Calcium-Ion/go-epay/epay"
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func confirmPaymentComplianceForTest(t *testing.T) {
@@ -73,8 +78,14 @@ func TestCreemWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {
 
 	setting.CreemWebhookSecret = "creem_secret"
 	require.True(t, isCreemWebhookEnabled())
+	require.True(t, isCreemTopUpEnabled())
 
+	// Clearing wallet products disables wallet top-up, but subscription webhooks remain active.
 	setting.CreemProducts = "[]"
+	require.False(t, isCreemTopUpEnabled())
+	require.True(t, isCreemWebhookEnabled())
+
+	setting.CreemApiKey = ""
 	require.False(t, isCreemWebhookEnabled())
 }
 
@@ -144,9 +155,12 @@ func TestWaffoPancakeWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {
 
 	setting.WaffoPancakeMerchantID = "merchant"
 	require.True(t, isWaffoPancakeWebhookEnabled())
+	require.True(t, isWaffoPancakeTopUpEnabled())
 
+	// Clearing wallet product ID disables wallet top-up, but subscription webhooks remain active.
 	setting.WaffoPancakeProductID = ""
-	require.False(t, isWaffoPancakeWebhookEnabled())
+	require.False(t, isWaffoPancakeTopUpEnabled())
+	require.True(t, isWaffoPancakeWebhookEnabled())
 
 	setting.WaffoPancakeProductID = "product"
 	setting.WaffoPancakePrivateKey = ""
@@ -284,4 +298,261 @@ func TestEpayCallbacksVerifyBeforeSettlement(t *testing.T) {
 			}
 		}
 	}
+}
+
+func setupPaymentHardeningDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	oldDB, oldLogDB := model.DB, model.LOG_DB
+	oldQuota, oldRedis := common.QuotaPerUnit, common.RedisEnabled
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	model.DB, model.LOG_DB = db, db
+	common.QuotaPerUnit, common.RedisEnabled = 500000, false
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = oldDB, oldLogDB
+		common.QuotaPerUnit, common.RedisEnabled = oldQuota, oldRedis
+		require.NoError(t, sqlDB.Close())
+	})
+	require.NoError(t, db.AutoMigrate(
+		&model.User{},
+		&model.TopUp{},
+		&model.SubscriptionPlan{},
+		&model.SubscriptionOrder{},
+		&model.UserSubscription{},
+		&model.SubscriptionPreConsumeRecord{},
+		&model.Log{},
+		&model.ReferralChannel{},
+		&model.ReferralRegistration{},
+		&model.ReferralSettlement{},
+	))
+	return db
+}
+
+func TestManualCompleteCreemDoesNotMultiplyQuotaPerUnit(t *testing.T) {
+	db := setupPaymentHardeningDB(t)
+	user := model.User{Username: "creem_manual_user", Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, db.Create(&user).Error)
+
+	// Creem stores raw quota units (5,000,000 = $10), never currency units.
+	const rawQuota int64 = 5_000_000
+	order := model.TopUp{
+		UserId:          user.Id,
+		Amount:          rawQuota,
+		Money:           10.0,
+		TradeNo:         "creem_manual_trade_1",
+		PaymentMethod:   model.PaymentMethodCreem,
+		PaymentProvider: model.PaymentProviderCreem,
+		Status:          common.TopUpStatusPending,
+	}
+	require.NoError(t, db.Create(&order).Error)
+
+	require.NoError(t, model.ManualCompleteTopUp(order.TradeNo, "127.0.0.1"))
+
+	var refreshed model.User
+	require.NoError(t, db.First(&refreshed, user.Id).Error)
+	assert.Equal(t, int(rawQuota), refreshed.Quota)
+}
+
+func TestWaffoPancakeHardeningRejectsTestModeAmountMismatchAndQueryKey(t *testing.T) {
+	confirmPaymentComplianceForTest(t)
+	db := setupPaymentHardeningDB(t)
+	oldMerchant := setting.WaffoPancakeMerchantID
+	oldKey := setting.WaffoPancakePrivateKey
+	t.Cleanup(func() {
+		setting.WaffoPancakeMerchantID = oldMerchant
+		setting.WaffoPancakePrivateKey = oldKey
+	})
+	setting.WaffoPancakeMerchantID = "merchant_1"
+	setting.WaffoPancakePrivateKey = "private_key_1"
+	t.Setenv("WAFFO_PANCAKE_TEST_MODE", "false")
+
+	user := model.User{Username: "pancake_user", Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, db.Create(&user).Error)
+	order := model.TopUp{
+		UserId:             user.Id,
+		Amount:             10,
+		Money:              10.0,
+		PaymentAmount:      1000,
+		PaymentCurrency:    "USD",
+		PaymentEnvironment: "prod",
+		TradeNo:            "WAFFO_PANCAKE-1-test",
+		PaymentMethod:      model.PaymentMethodWaffoPancake,
+		PaymentProvider:    model.PaymentProviderWaffoPancake,
+		Status:             common.TopUpStatusPending,
+	}
+	require.NoError(t, db.Create(&order).Error)
+
+	// Production deployment rejects /webhook/test outright.
+	router := gin.New()
+	router.POST("/api/waffo-pancake/webhook/:env", WaffoPancakeWebhook)
+	router.GET("/api/waffo-pancake/catalog", ListWaffoPancakeCatalog)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/waffo-pancake/webhook/test", strings.NewReader(`{}`))
+	router.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// Reject private_key in GET query params.
+	recQuery := httptest.NewRecorder()
+	reqQuery := httptest.NewRequest(http.MethodGet, "/api/waffo-pancake/catalog?private_key=secret_leak", nil)
+	router.ServeHTTP(recQuery, reqQuery)
+	assert.Contains(t, recQuery.Body.String(), "Private keys cannot be sent in query parameters")
+
+	// Reject test-mode event or amount/currency mismatch in resolver.
+	baseEvt := func() *service.WaffoPancakeWebhookEvent {
+		return &service.WaffoPancakeWebhookEvent{
+			ID:        "evt_1",
+			EventType: "order.completed",
+			Mode:      "prod",
+			Data: service.WaffoPancakeWebhookData{
+				OrderID:                       "ORD_1",
+				OrderMerchantExternalID:       order.TradeNo,
+				Currency:                      "USD",
+				Amount:                        "10.00",
+				MerchantProvidedBuyerIdentity: service.WaffoPancakeBuyerIdentityFromUserID(user.Id),
+			},
+		}
+	}
+	tradeNo, err := service.ResolveWaffoPancakeTradeNo(baseEvt())
+	require.NoError(t, err)
+	assert.Equal(t, order.TradeNo, tradeNo)
+
+	testModeEvt := baseEvt()
+	testModeEvt.Mode = "test"
+	_, err = service.ResolveWaffoPancakeTradeNo(testModeEvt)
+	assert.Error(t, err)
+
+	wrongAmtEvt := baseEvt()
+	wrongAmtEvt.Data.Amount = "0.01"
+	_, err = service.ResolveWaffoPancakeTradeNo(wrongAmtEvt)
+	assert.Error(t, err)
+
+	wrongCurrEvt := baseEvt()
+	wrongCurrEvt.Data.Currency = "EUR"
+	_, err = service.ResolveWaffoPancakeTradeNo(wrongCurrEvt)
+	assert.Error(t, err)
+}
+
+func TestEpaySubscriptionEnforcesComplianceAndMoneyMatch(t *testing.T) {
+	confirmPaymentComplianceForTest(t)
+	db := setupPaymentHardeningDB(t)
+	oldAddr, oldID, oldKey, oldMethods := operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey, operation_setting.PayMethods
+	t.Cleanup(func() {
+		operation_setting.PayAddress = oldAddr
+		operation_setting.EpayId = oldID
+		operation_setting.EpayKey = oldKey
+		operation_setting.PayMethods = oldMethods
+	})
+	operation_setting.PayAddress = "https://pay.example.com"
+	operation_setting.EpayId = "epay_id"
+	operation_setting.EpayKey = "test-key"
+	operation_setting.PayMethods = []map[string]string{{"type": "alipay"}}
+
+	order := model.SubscriptionOrder{
+		UserId:          1,
+		PlanId:          1,
+		Money:           99.0,
+		TradeNo:         "EPAY_SUB_1",
+		PaymentMethod:   "alipay",
+		PaymentProvider: model.PaymentProviderEpay,
+		Status:          common.TopUpStatusPending,
+	}
+	require.NoError(t, db.Create(&order).Error)
+
+	assert.Error(t, verifyEpaySubscriptionOrderMoney(order.TradeNo, "0.01"))
+	assert.Error(t, verifyEpaySubscriptionOrderMoney(order.TradeNo, "0"))
+	assert.NoError(t, verifyEpaySubscriptionOrderMoney(order.TradeNo, "99.00"))
+
+	// Disabling compliance blocks SubscriptionEpayNotify before signature verification.
+	operation_setting.GetPaymentSetting().ComplianceConfirmed = false
+	router := gin.New()
+	router.POST("/api/subscription/epay/notify", SubscriptionEpayNotify)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/subscription/epay/notify", strings.NewReader("out_trade_no=EPAY_SUB_1"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	router.ServeHTTP(rec, req)
+	assert.Equal(t, "fail", rec.Body.String())
+}
+
+func TestCreemWebhookHardeningAndEmailProtection(t *testing.T) {
+	confirmPaymentComplianceForTest(t)
+	db := setupPaymentHardeningDB(t)
+	oldKey, oldSecret, oldProducts, oldTest := setting.CreemApiKey, setting.CreemWebhookSecret, setting.CreemProducts, setting.CreemTestMode
+	t.Cleanup(func() {
+		setting.CreemApiKey = oldKey
+		setting.CreemWebhookSecret = oldSecret
+		setting.CreemProducts = oldProducts
+		setting.CreemTestMode = oldTest
+	})
+	setting.CreemApiKey = "creem_live_key"
+	setting.CreemWebhookSecret = "creem_whsec_test"
+	setting.CreemTestMode = false
+	setting.CreemProducts = `[{"productId":"prod_10","name":"$10","price":10,"currency":"USD","quota":5000000}]`
+
+	// Empty webhook secret must never pass verification, even in test mode.
+	setting.CreemTestMode = true
+	assert.False(t, verifyCreemSignature(`{}`, "sig", ""))
+	setting.CreemTestMode = false
+
+	user := model.User{Username: "creem_email_guard", Status: common.UserStatusEnabled, Group: "default", Email: ""}
+	require.NoError(t, db.Create(&user).Error)
+	order := model.TopUp{
+		UserId:             user.Id,
+		Amount:             5_000_000,
+		Money:              10.0,
+		PaymentAmount:      1000,
+		PaymentCurrency:    "USD",
+		PaymentEnvironment: "live",
+		TradeNo:            "ref_creem_guard_1",
+		PaymentMethod:      model.PaymentMethodCreem,
+		PaymentProvider:    model.PaymentProviderCreem,
+		Status:             common.TopUpStatusPending,
+	}
+	require.NoError(t, db.Create(&order).Error)
+
+	router := gin.New()
+	router.POST("/api/creem/webhook", CreemWebhook)
+
+	sendCreem := func(body string) *httptest.ResponseRecorder {
+		sig := generateCreemSignature(body, setting.CreemWebhookSecret)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/creem/webhook", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(CreemSignatureHeader, sig)
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Wrong mode (test event against live instance) rejected.
+	testPayload := `{"id":"evt_1","eventType":"checkout.completed","object":{"request_id":"ref_creem_guard_1","mode":"test","order":{"id":"ord_1","status":"paid","type":"onetime","amount_paid":1000,"currency":"USD","mode":"test"},"product":{"id":"prod_10","currency":"USD","mode":"test"},"customer":{"email":"victim@example.com","name":"Attacker"}}}`
+	assert.Equal(t, http.StatusForbidden, sendCreem(testPayload).Code)
+
+	// Underpaid event rejected.
+	underpaidPayload := `{"id":"evt_2","eventType":"checkout.completed","object":{"request_id":"ref_creem_guard_1","mode":"live","order":{"id":"ord_2","status":"paid","type":"onetime","amount_paid":100,"currency":"USD","mode":"live"},"product":{"id":"prod_10","currency":"USD","mode":"live"},"customer":{"email":"victim@example.com","name":"Attacker"}}}`
+	assert.Equal(t, http.StatusBadRequest, sendCreem(underpaidPayload).Code)
+
+	// Valid live event credits quota once and MUST NOT overwrite users.email.
+	validPayload := `{"id":"evt_3","eventType":"checkout.completed","object":{"request_id":"ref_creem_guard_1","mode":"live","order":{"id":"ord_3","status":"paid","type":"onetime","amount_paid":1000,"currency":"USD","mode":"live"},"product":{"id":"prod_10","currency":"USD","mode":"live"},"customer":{"email":"victim@example.com","name":"Attacker"}}}`
+	assert.Equal(t, http.StatusOK, sendCreem(validPayload).Code)
+
+	var refreshed model.User
+	require.NoError(t, db.First(&refreshed, user.Id).Error)
+	assert.Equal(t, 5_000_000, refreshed.Quota)
+	assert.Equal(t, "", refreshed.Email)
+
+	// Replaying the same completed event is idempotent (200 OK, no double credit).
+	assert.Equal(t, http.StatusOK, sendCreem(validPayload).Code)
+	require.NoError(t, db.First(&refreshed, user.Id).Error)
+	assert.Equal(t, 5_000_000, refreshed.Quota)
+}
+
+func TestValidateRedirectURLRejectsUserinfoAndWaffoStatusClassification(t *testing.T) {
+	assert.Error(t, common.ValidateRedirectURL("https://evil.com@github.com/callback"))
+	assert.False(t, isWaffoTerminalFailureStatus("PENDING"))
+	assert.False(t, isWaffoTerminalFailureStatus("PROCESSING"))
+	assert.True(t, isWaffoTerminalFailureStatus("PAY_FAIL"))
+	assert.True(t, isWaffoTerminalFailureStatus("EXPIRED"))
 }
