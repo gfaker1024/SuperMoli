@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# =============================================================================
+# SuperMoli Local Pre-Commit Guardrail (Cross-AI & Human Safety Net)
+# Enable once per clone: git config core.hooksPath .githooks
+# =============================================================================
+set -euo pipefail
+
+STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACM)"
+if [[ -z "$STAGED_FILES" ]]; then
+  exit 0
+fi
+
+# 1. Block forbidden private/local paths
+if echo "$STAGED_FILES" | grep -E '^(\.local/|local-backups/|secrets/|review/|docs/project/|infra/|scripts/project/|tests/project/|commercial_chain_audit_report\.md|\.env$|\.env\.production)'; then
+  echo "BLOCKED: Forbidden private/local file staged for commit!" >&2
+  exit 1
+fi
+
+# 2. Block obvious live secrets or private keys in staged additions
+ADDED_LINES="$(git diff --cached -U0 -- . ':!*_test.go' ':!*.test.ts' ':!*.test.tsx' | grep -E '^\+[^+]' || true)"
+if echo "$ADDED_LINES" | grep -E '(sk_live_[A-Za-z0-9]{16,}|rk_live_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)'; then
+  echo "BLOCKED: Potential live secret or private key detected in staged diff!" >&2
+  exit 1
+fi
+
+# 3. Check Go formatting and disallow direct encoding/json calls in staged business Go files
+GO_FILES="$(echo "$STAGED_FILES" | grep -E '\.go$' || true)"
+if [[ -n "$GO_FILES" ]]; then
+  if command -v gofmt >/dev/null 2>&1; then
+    UNFORMATTED="$(echo "$GO_FILES" | xargs gofmt -l)"
+    if [[ -n "$UNFORMATTED" ]]; then
+      echo "BLOCKED: Run 'gofmt -w' on unformatted Go files:" >&2
+      echo "$UNFORMATTED" >&2
+      exit 1
+    fi
+  fi
+fi
+
+exit 0

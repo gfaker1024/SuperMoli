@@ -1,0 +1,110 @@
+name: Weekly Upstream Watch
+
+on:
+  schedule:
+    - cron: '0 2 * * 1' # Every Monday 02:00 UTC (10:00 Beijing Time)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-upstream:
+    name: Compare QuantumNous/new-api Updates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch upstream and generate categorized digest
+        id: digest
+        run: |
+          UPSTREAM_URL="$(python3 -c 'import json; d=json.load(open("docs/dev/upstream-registry.json")); print(d["primary_upstream"]["repository"])')"
+          BASE_TAG="$(python3 -c 'import json; d=json.load(open("docs/dev/upstream-registry.json")); print(d["primary_upstream"]["current_base_tag"])')"
+          git remote add upstream-watch "$UPSTREAM_URL" 2>/dev/null || git remote set-url upstream-watch "$UPSTREAM_URL"
+          git fetch upstream-watch main --tags --quiet
+
+          TOTAL_COUNT="$(git rev-list --count "${BASE_TAG}..upstream-watch/main")"
+          LATEST_TAG="$(git tag --sort=-creatordate | grep -E '^v[0-9]' | head -n 1 || true)"
+          echo "base_tag=${BASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "latest_tag=${LATEST_TAG}" >> "$GITHUB_OUTPUT"
+          echo "total_count=${TOTAL_COUNT}" >> "$GITHUB_OUTPUT"
+
+          python3 - <<'PY' > digest.md
+          import json, subprocess
+
+          reg = json.load(open("docs/dev/upstream-registry.json", encoding="utf-8"))
+          base_tag = reg["primary_upstream"]["current_base_tag"]
+          raw = subprocess.check_output(
+              ["git", "log", "--no-merges", "--format=%h|%cs|%s", f"{base_tag}..upstream-watch/main", "-n", "120"],
+              text=True,
+          )
+          lines = [l.split("|", 2) for l in raw.strip().splitlines() if "|" in l]
+          latest_tags = subprocess.check_output(
+              ["git", "tag", "--sort=-creatordate"], text=True
+          ).splitlines()
+          release_tags = [t for t in latest_tags if t.startswith("v1.")][:6]
+
+          security_keywords = ("security", "auth", "stripe", "payment", "pay", "billing", "quota", "webhook", "cve", "xss", "csrf", "sql", "race", "deadlock", "leak")
+          relay_keywords = ("relay", "channel", "claude", "openai", "gemini", "codex", "responses", "model", "stream")
+
+          sec_commits, relay_commits, other_commits = [], [], []
+          for sha, date, subj in lines:
+              low = subj.lower()
+              entry = f"- `{sha}` ({date}) {subj}"
+              if any(k in low for k in security_keywords):
+                  sec_commits.append(entry)
+              elif any(k in low for k in relay_keywords):
+                  relay_commits.append(entry)
+              else:
+                  other_commits.append(entry)
+
+          print(f"## 上游更新巡检周报（`QuantumNous/new-api`）\n")
+          print(f"- **当前基线**：`{base_tag}`")
+          print(f"- **上游最新 Release Tags**：" + (", ".join(f"`{t}`" for t in release_tags) or "无"))
+          print(f"- **新增非合并提交（展示最近 120 条）**：共 {len(lines)} 条\n")
+          print("### 🔴 优先关注：安全 / 支付 / 鉴权 / 计费相关修复")
+          print("\n".join(sec_commits[:25]) if sec_commits else "- 本期无匹配条目")
+          print("\n### 🟡 按需挑选：AI 渠道 / 模型 / 流式转发更新")
+          print("\n".join(relay_commits[:25]) if relay_commits else "- 本期无匹配条目")
+          print("\n### ⚪ 其他常规改动（节选前 15 条）")
+          print("\n".join(other_commits[:15]) if other_commits else "- 本期无匹配条目")
+          print("\n---")
+          print("### 如何让 AI 选择性合入")
+          print("挑出你需要的提交 SHA 后，直接对任意 AI 工具说：")
+          print("> `请严格按 docs/dev/upstream-sync.md，创建 sync/ 分支将 <SHA1> <SHA2> cherry-pick -x 进来，跑完测试后提 PR。`")
+          PY
+
+      - name: Create or update Weekly Upstream Watch issue
+        if: steps.digest.outputs.total_count != '0'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('digest.md', 'utf8');
+            const title = `[Upstream Watch] QuantumNous/new-api updates since ${{ steps.digest.outputs.base_tag }}`;
+            const issues = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 50,
+            });
+            const existing = issues.data.find(i => i.title.startsWith('[Upstream Watch]'));
+            if (existing) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                title,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+            }

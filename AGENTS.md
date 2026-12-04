@@ -217,7 +217,11 @@ This repository is the **SuperMoli** open-source commercial/enterprise distribut
   - **Yellow** (missing or removed license, e.g., `deeprouter` after commit `b8d59b9a`): MUST verify current upstream license or obtain written grant before copying code; otherwise study concepts only and clean-room implement.
   - **Red** (proprietary/incompatible): never copy code.
 
-### 4. Risk-Tiered AI Review Flywheel
-- Before opening any PR, run the multi-lens pre-PR review defined in `REVIEW.md` (Security & Payment, Concurrency & 3-DB Compatibility, Secret/PII Hygiene, Upstream Conflict Risk).
+### 4. Risk-Tiered AI Review Flywheel & Compounding Memory
+- **Read ADRs before changing boundaries:** Check `docs/dev/adr/` before modifying repository layout, payment gates, auth policies, or license rules.
+- **Spec-First for medium/large features:** For Tier 0 changes or medium/large Tier 1 features, draft a 1-page spec under `docs/dev/specs/` using `_template.md` and get approval before coding.
+- **Pre-PR multi-lens review:** Before opening any PR, run the multi-lens pre-PR review defined in `REVIEW.md` (Security & Payment, Concurrency & 3-DB Compatibility, Secret/PII Hygiene, Upstream Conflict Risk).
+- **Bug-to-Guardrail compounding rule:** Every P0/P1 bug caught in review or production MUST produce BOTH a deterministic regression test AND a concise guardrail entry in `REVIEW.md` (or `AGENTS.md`) so no AI tool repeats the same class of mistake.
+- **Local safety hook:** Enable `.githooks/pre-commit` via `git config core.hooksPath .githooks`.
 - Tier 0 paths (payments, billing, auth, migrations, workflows, `AGENTS.md`, `REVIEW.md`, `LICENSE`/`NOTICE`) ALWAYS require automated CI green + `gitleaks` + explicit repository owner approval via `.github/CODEOWNERS`.
 

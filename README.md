@@ -43,12 +43,14 @@
 ## Documentation Index
 
 - [`AGENTS.md`](./AGENTS.md) — Engineering conventions & cross-AI rules
-- [`REVIEW.md`](./REVIEW.md) — Risk-tiered code review flywheel
-- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Collaboration & PR workflow
+- [`REVIEW.md`](./REVIEW.md) — Risk-tiered code review flywheel & bug-to-guardrail log
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Collaboration, pre-commit hook & PR workflow
 - [`docs/dev/architecture.md`](./docs/dev/architecture.md) — Custom modules & upstream touchpoints
+- [`docs/dev/adr/`](./docs/dev/adr/) — Architecture Decision Records (guardrail memory)
+- [`docs/dev/specs/`](./docs/dev/specs/) — 1-page Spec-First feature design templates
 - [`docs/dev/upstream-sync.md`](./docs/dev/upstream-sync.md) — Selective sync & license gate SOP
 - [`docs/dev/payment-security.md`](./docs/dev/payment-security.md) — Payment security invariants
-- [`docs/dev/operations-guide.md`](./docs/dev/operations-guide.md) — Deployment, backup, monitoring & tracing
+- [`docs/dev/operations-guide.md`](./docs/dev/operations-guide.md) — Deployment, smoke checks, S3 restore drills & tracing
 
 ## License
 

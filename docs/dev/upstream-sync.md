@@ -55,5 +55,9 @@ Execute this **after** v1.0 is stable on AWS:
    git merge --no-ff v1.0.0-rc.52
    ```
 4. Resolve conflicts carefully using `docs/dev/architecture.md` (keep all SuperMoli P0/P1 payment hardening intact — NEVER drop signature, environment, amount, currency, or compliance gates during conflict resolution!).
+   - If Git reports `modify/delete` conflicts on unused upstream-only release workflows that SuperMoli intentionally removed, keep them deleted in one command:
+     ```bash
+     git rm -f .github/workflows/docker-build.yml .github/workflows/docker-image-branch.yml .github/workflows/electron-build.yml .github/workflows/release.yml .github/workflows/sync-release-to-gitcode.yml
+     ```
 5. Update `base_tag` and `base_commit` in `docs/dev/upstream-registry.json`.
 6. Run full Go + Frontend + 3-Database migration regression tests (SQLite, MySQL, PostgreSQL) on both fresh and upgraded databases before merging to `main`.

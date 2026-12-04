@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Go Build & Core Tests
+    name: Go Build & Core Tests (SQLite)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,9 +33,47 @@ jobs:
           go test -race -count=1 ./pkg/observability/... ./middleware/...
           go test -count=1 ./controller -run "TestStripe|TestReturnPath|TestCreem|TestWaffo|TestEpay|TestManualComplete|TestValidateRedirect"
           go test -count=1 ./router -run "TestEnterprise|TestOnboarding|TestReferral|TestCorporate"
+          go test -count=1 ./model -run "TestStripeSecretFiles"
 
-      - name: Check Python ops script syntax
-        run: python3 -m py_compile deploy/scripts/monitor.py
+      - name: Check Python & Bash ops scripts syntax
+        run: |
+          python3 -m py_compile deploy/scripts/monitor.py
+          bash -n deploy/scripts/deploy.sh deploy/scripts/backup-to-s3.sh deploy/scripts/trace-request.sh deploy/scripts/restore-verify.sh
+
+  postgres-regression:
+    name: Real PostgreSQL 16 Regression
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: ci_supermoli
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci_user -d ci_supermoli"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      TEST_POSTGRES_DSN: postgres://ci_user:ci_password@127.0.0.1:5432/ci_supermoli?sslmode=disable
+      TEST_POSTGRES_LOG_DSN: postgres://ci_user:ci_password@127.0.0.1:5432/ci_supermoli?sslmode=disable
+      AUDIT_POSTGRES_DSN: postgres://ci_user:ci_password@127.0.0.1:5432/ci_supermoli?sslmode=disable
+      NATIVE_TEST_FIXTURE_RUN: mvp02-abcdef012345
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run Stripe, onboarding, enterprise, and referral tests against PostgreSQL 16
+        run: |
+          go test -count=1 ./controller -run "TestStripe|TestCreem|TestWaffo|TestEpay|TestManualComplete"
+          go test -count=1 ./router -run "TestEnterprise|TestOnboarding|TestReferral|TestCorporate"
 
   frontend:
     name: Frontend Typecheck, Lint, Test & Build

@@ -58,3 +58,14 @@ Always include:
 1. Exact commands run and observed pass/fail results.
 2. What was **not** tested (e.g., live MySQL/PostgreSQL container if unavailable locally).
 3. One-sentence rollback instruction for production releases.
+
+---
+
+## 4. Bug-to-Guardrail Compounding Log
+
+Whenever a P0/P1 defect is fixed in review or production, add a regression test **and** append a 1-line rule below so every future AI session checks for it automatically:
+
+- **2026-12-04 (P0-1)**: `ManualCompleteTopUp` MUST respect provider quota units (`PaymentProviderCreem` stores raw quota units, never multiply by `QuotaPerUnit`).
+- **2026-12-04 (P0-2/P0-4)**: Every payment webhook (`Stripe`, `Creem`, `Waffo Pancake`, `Epay`) MUST validate deployment environment (`test` vs `live`/`prod`), exact paid amount, currency, and product/plan ID; external checkout forms MUST NEVER overwrite `users.email`.
+- **2026-12-04 (P1-6/P1-16)**: Check DB write errors in `UpdateOption`, batch multi-key compliance updates via `UpdateOptionsBulk`, and always use `SavePoint`/`RollbackTo` before querying unique-key conflicts inside PostgreSQL transactions.
+

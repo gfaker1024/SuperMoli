@@ -9,9 +9,14 @@ Thank you for contributing! SuperMoli is an open-source commercial/enterprise AI
 - [docs/dev/upstream-sync.md](./docs/dev/upstream-sync.md) — How to sync fixes from `QuantumNous/new-api` and apply our Three-Tier License Gate.
 
 ## 2. Branch & Pull Request Workflow
-1. Create a focused branch from `main` (e.g., `feat/my-change`, `fix/payment-guard`, `sync/upstream-patch`).
-2. Keep changes modular (prefer independent files over heavy edits to upstream core files).
-3. Run local verification before opening a PR:
+1. Enable the local pre-commit guardrail once after cloning:
+   ```bash
+   git config core.hooksPath .githooks
+   ```
+2. For Tier 0 or medium/large features, write a 1-page spec in `docs/dev/specs/` first and check `docs/dev/adr/` for existing architectural guardrails.
+3. Create a focused branch from `main` (e.g., `feat/my-change`, `fix/payment-guard`, `sync/upstream-patch`).
+4. Keep changes modular (prefer independent files over heavy edits to upstream core files).
+5. Run local verification before opening a PR:
    ```bash
    # Backend
    go test -count=1 ./pkg/observability/... ./middleware/...

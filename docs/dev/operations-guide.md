@@ -20,6 +20,9 @@ All deployment templates live under `deploy/` and contain **zero** hardcoded dom
 # Run daily encrypted backup to AWS S3
 ./deploy/scripts/backup-to-s3.sh
 
+# Run isolated encrypted backup restore drill (spins up temp Postgres 16, verifies tables, cleans up)
+./deploy/scripts/restore-verify.sh --from-s3
+
 # Run health & backup freshness check (wire into cron every 5 min)
 python3 deploy/scripts/monitor.py
 
@@ -35,9 +38,19 @@ python3 deploy/scripts/monitor.py
 
 # Daily 03:30 UTC: encrypted PostgreSQL dump -> AWS S3
 30 3 * * * /opt/supermoli/deploy/scripts/backup-to-s3.sh >> /var/log/supermoli-backup.log 2>&1
+
+# Monthly 1st at 04:30 UTC: automated encrypted S3 restore verification drill
+30 4 1 * * /opt/supermoli/deploy/scripts/restore-verify.sh --from-s3 >> /var/log/supermoli-restore-drill.log 2>&1
 ```
 
-## 4. Secret File Permissions Checklist
+## 4. Recommended GitHub Branch Protection (Ruleset on `main`)
+
+After pushing to GitHub, go to **Settings → Rules → Rulesets → New branch ruleset** targeting `main`:
+1. Enable **Restrict deletions** and **Block force pushes**.
+2. Enable **Require a pull request before merging** (Require approval from Code Owners for Tier 0 paths).
+3. Enable **Require status checks to pass**: select `Go Build & Core Tests (SQLite)`, `Real PostgreSQL 16 Regression`, `Frontend Typecheck, Lint, Test & Build`, `Gitleaks Secret Scan`, and `Repository Hygiene & Live-Secret Pattern Guard`.
+
+## 5. Secret File Permissions Checklist
 
 ```bash
 sudo mkdir -p /etc/supermoli/secrets
