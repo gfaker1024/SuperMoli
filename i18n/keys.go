@@ -115,3 +115,11 @@ const (
 	MsgChannelUpstreamUpdateFailedChannels  = "channel.upstream_update_failed_channels"
 	MsgChannelUpstreamUpdateMoreOmitted     = "channel.upstream_update_more_omitted"
 )
+
+// Verified-email invitation activation mail, sent only to the bound recipient.
+const (
+	MsgOnboardingSubject     = "email.onboarding.subject"
+	MsgOnboardingInstruction = "email.onboarding.instruction"
+	MsgOnboardingContinue    = "email.onboarding.continue"
+	MsgOnboardingExpiry      = "email.onboarding.expiry"
+)

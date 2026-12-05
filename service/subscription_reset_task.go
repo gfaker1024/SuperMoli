@@ -50,6 +50,10 @@ func runSubscriptionQuotaResetOnce() {
 	defer subscriptionResetRunning.Store(false)
 
 	ctx := context.Background()
+	if _, err := model.ActivateDueStripeSubscriptions(subscriptionResetBatchSize); err != nil {
+		logger.LogWarn(ctx, common.LogText("Stripe period activation failed: %v", err))
+		return
+	}
 	totalReset := 0
 	totalExpired := 0
 	for {

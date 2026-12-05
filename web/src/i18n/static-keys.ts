@@ -19,6 +19,16 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  'CNY top-up must be between 10 and 2000 yuan, with at most two decimal places',
+  'The top-up rate has changed. Refresh the page and try again',
+  'Stripe payment requires review: {{type}} ({{reference}})',
+  'Stripe payment requires review: {{type}} ({{reference}}). Check referral reward {{reward}} ({{quota}}) for account #{{inviter}}.',
+  'Stripe payment reconciliation',
+  'Stop automatic renewal in Stripe before invalidating or deleting this subscription.',
+  'Check the account or invitation before retrying.',
+  'Account entry is not available. Please contact the administrator.',
+  'Too many requests. Please wait before trying again.',
+  'Use a password with 15 to 128 characters.',
   'The adjusted price is outside the supported range.',
   'This expression cannot be adjusted automatically. Keep the source price or edit it manually.',
   'Task usage metadata is unavailable. Pricing details cannot be displayed.',

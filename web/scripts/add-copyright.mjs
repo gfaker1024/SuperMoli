@@ -198,6 +198,12 @@ async function main() {
     const text = bom ? originalText.slice(1) : originalText
     const [, body] = splitShebang(text)
 
+    // Existing project attribution is protected. Add missing notices without
+    // rewriting an older notice, its formatting or its surrounding comments.
+    if (PROJECT_COPYRIGHT_BLOCK_PATTERN.test(body)) {
+      continue
+    }
+
     if (hasGeneratedMarker(body)) {
       stats.skippedGenerated += 1
       continue

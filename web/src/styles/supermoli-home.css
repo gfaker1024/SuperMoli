@@ -1,0 +1,104 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+.supermoli-home {
+  min-width: 0;
+}
+
+.supermoli-home .home-container {
+  width: min(100% - 2rem, var(--public-content-width));
+  margin-inline: auto;
+}
+
+.supermoli-home .home-section {
+  padding-block: clamp(3.5rem, 7vw, 6rem);
+  scroll-margin-top: 6rem;
+}
+
+.supermoli-home .home-eyebrow {
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.supermoli-home .home-heading {
+  margin-top: 0.75rem;
+  font-size: clamp(1.8rem, 3vw, 2.6rem);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.supermoli-home .home-description {
+  max-width: 44rem;
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+  line-height: 1.85;
+}
+
+.supermoli-home .home-hero {
+  background: radial-gradient(
+    ellipse at 80% 35%,
+    color-mix(in oklch, var(--primary) 8%, transparent),
+    transparent 60%
+  );
+}
+
+.supermoli-home .home-preview::before {
+  position: absolute;
+  z-index: 0;
+  inset: -0.8rem 0.8rem 2.5rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 0.25rem);
+  background: var(--muted);
+  content: '';
+}
+
+.supermoli-home .home-section-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 0.5rem;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.supermoli-home .home-section-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+}
+
+.supermoli-home .home-section-link:hover {
+  color: var(--primary);
+}
+
+.supermoli-home .home-cta {
+  background: linear-gradient(
+    110deg,
+    color-mix(in oklch, var(--primary) 5%, var(--background)),
+    var(--background)
+  );
+}
+
+@media (min-width: 48rem) {
+  .supermoli-home .home-container {
+    width: min(100% - 3rem, var(--public-content-width));
+  }
+}

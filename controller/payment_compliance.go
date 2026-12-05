@@ -17,10 +17,28 @@ type PaymentComplianceRequest struct {
 	Confirmed bool `json:"confirmed"`
 }
 
-func requirePaymentCompliance(c *gin.Context) bool {
+func requirePaymentTerms(c *gin.Context) bool {
 	if !operation_setting.IsPaymentComplianceConfirmed() {
 		common.ApiErrorT(c, "Payment, redemption, subscription, and invitation reward features are disabled. The administrator must confirm compliance terms before enabling them.")
 		return false
+	}
+	return true
+}
+
+func requirePaymentCompliance(c *gin.Context) bool {
+	if !requirePaymentTerms(c) {
+		return false
+	}
+	if userId := c.GetInt("id"); userId > 0 {
+		managed, err := model.EnterpriseTrialManagedUser(model.DB, userId)
+		if err != nil {
+			common.ApiErrorT(c, "Operation failed")
+			return false
+		}
+		if managed {
+			common.ApiErrorT(c, "Self-service payments are unavailable for enterprise trial accounts.")
+			return false
+		}
 	}
 	return true
 }
@@ -56,11 +74,9 @@ func ConfirmPaymentCompliance(c *gin.Context) {
 		"payment_setting.compliance_confirmed_ip":  clientIP,
 	}
 
-	for key, value := range updates {
-		if err := model.UpdateOption(key, value); err != nil {
-			common.ApiError(c, err)
-			return
-		}
+	if err := model.UpdateOptionsBulk(updates); err != nil {
+		common.ApiError(c, err)
+		return
 	}
 
 	logger.LogInfo(c.Request.Context(), common.LogText(

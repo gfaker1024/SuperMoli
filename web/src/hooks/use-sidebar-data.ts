@@ -36,10 +36,12 @@ import {
   User,
   Users,
   Wallet,
+  Share2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { SidebarData } from '@/components/layout/types'
+import { useReferralOverview } from '@/features/referrals/use-referral-overview'
 import { ROLE } from '@/lib/roles'
 
 /**
@@ -50,6 +52,13 @@ import { ROLE } from '@/lib/roles'
  */
 export function useSidebarData(): SidebarData {
   const { t } = useTranslation()
+  const referral = useReferralOverview()
+  const referralData = referral.data
+  const showReferrals =
+    !referral.isError &&
+    (referralData?.enabled === true ||
+      (referralData?.available_quota ?? 0) > 0 ||
+      (referralData?.history_quota ?? 0) > 0)
 
   return {
     navGroups: [
@@ -116,6 +125,15 @@ export function useSidebarData(): SidebarData {
             url: '/wallet',
             icon: Wallet,
           },
+          ...(showReferrals
+            ? [
+                {
+                  title: t('Referral Program'),
+                  url: '/referrals',
+                  icon: Share2,
+                },
+              ]
+            : []),
           {
             title: t('Profile'),
             url: '/profile',

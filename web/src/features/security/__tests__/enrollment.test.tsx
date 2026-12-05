@@ -180,7 +180,11 @@ it('refreshes Telegram bindings from the server result after the callback popup 
       ? Promise.resolve({
           data: {
             success: true,
-            data: { telegram_oauth: true, telegram_oauth_configured: true },
+            data: {
+              telegram_oauth: true,
+              telegram_oauth_configured: true,
+              email_binding_enabled: true,
+            },
           },
         })
       : response

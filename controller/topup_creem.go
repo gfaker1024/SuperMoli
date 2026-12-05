@@ -6,21 +6,28 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
-	"io"
-	"net/http"
-	"time"
-
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
 	"github.com/thanhpk/randstr"
 )
+
+func creemExpectedMode() string {
+	if setting.CreemTestMode {
+		return "test"
+	}
+	return "live"
+}
 
 const CreemSignatureHeader = "creem-signature"
 
@@ -35,12 +42,8 @@ func generateCreemSignature(payload string, secret string) string {
 
 // 验证Creem webhook签名
 func verifyCreemSignature(payload string, signature string, secret string) bool {
-	if secret == "" {
-		logger.LogWarn(context.Background(), common.LogText("Creem webhook secret is not configured test_mode=%t signature=%q body=%q", setting.CreemTestMode, signature, payload))
-		if setting.CreemTestMode {
-			logger.LogInfo(context.Background(), common.LogText("Creem webhook signature check skipped reason=test_mode signature=%q body=%q", signature, payload))
-			return true
-		}
+	if strings.TrimSpace(secret) == "" {
+		logger.LogWarn(context.Background(), common.LogText("Creem webhook secret is not configured test_mode=%t", setting.CreemTestMode))
 		return false
 	}
 
@@ -77,7 +80,7 @@ func (*CreemAdaptor) RequestPay(c *gin.Context, req *CreemPayRequest) {
 
 	// 解析产品列表
 	var products []CreemProduct
-	err := json.Unmarshal([]byte(setting.CreemProducts), &products)
+	err := common.Unmarshal([]byte(setting.CreemProducts), &products)
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Creem failed to parse product config user_id=%d error=%q", c.GetInt("id"), err.Error()))
 		paymentError(c, common.NewMessage("Product configuration error"))
@@ -114,15 +117,22 @@ func (*CreemAdaptor) RequestPay(c *gin.Context, req *CreemPayRequest) {
 	referenceId := "ref_" + common.Sha1([]byte(reference))
 
 	// 先创建订单记录，使用产品配置的金额和充值额度
+	currency := strings.ToUpper(strings.TrimSpace(selectedProduct.Currency))
+	if currency == "" {
+		currency = "USD"
+	}
 	topUp := &model.TopUp{
-		UserId:          id,
-		Amount:          selectedProduct.Quota, // 充值额度
-		Money:           selectedProduct.Price, // 支付金额
-		TradeNo:         referenceId,
-		PaymentMethod:   model.PaymentMethodCreem,
-		PaymentProvider: model.PaymentProviderCreem,
-		CreateTime:      time.Now().Unix(),
-		Status:          common.TopUpStatusPending,
+		UserId:             id,
+		Amount:             selectedProduct.Quota, // 充值额度
+		Money:              selectedProduct.Price, // 支付金额
+		PaymentAmount:      decimal.NewFromFloat(selectedProduct.Price).Mul(decimal.NewFromInt(100)).Round(0).IntPart(),
+		PaymentCurrency:    currency,
+		PaymentEnvironment: creemExpectedMode(),
+		TradeNo:            referenceId,
+		PaymentMethod:      model.PaymentMethodCreem,
+		PaymentProvider:    model.PaymentProviderCreem,
+		CreateTime:         time.Now().Unix(),
+		Status:             common.TopUpStatusPending,
 	}
 	err = topUp.Insert()
 	if err != nil {
@@ -151,6 +161,9 @@ func (*CreemAdaptor) RequestPay(c *gin.Context, req *CreemPayRequest) {
 }
 
 func RequestCreemPay(c *gin.Context) {
+	if !requirePaymentCompliance(c) {
+		return
+	}
 	var req CreemPayRequest
 
 	// 读取body内容用于打印，同时保留原始数据供后续使用
@@ -291,12 +304,69 @@ func CreemWebhook(c *gin.Context) {
 	}
 }
 
+func creemEventMode(event *CreemWebhookEvent) string {
+	for _, raw := range []string{event.Object.Order.Mode, event.Object.Mode, event.Object.Product.Mode} {
+		mode := strings.ToLower(strings.TrimSpace(raw))
+		if mode != "" {
+			if mode == "prod" || mode == "production" {
+				return "live"
+			}
+			return mode
+		}
+	}
+	return ""
+}
+
+func creemExpectedCents(money float64, stored int64) int64 {
+	if stored > 0 {
+		return stored
+	}
+	return decimal.NewFromFloat(money).Mul(decimal.NewFromInt(100)).Round(0).IntPart()
+}
+
+func creemProductMatchesTopUp(productID string, topUp *model.TopUp, actualCurrency string) bool {
+	if strings.TrimSpace(productID) == "" {
+		return false
+	}
+	var products []CreemProduct
+	if err := common.Unmarshal([]byte(setting.CreemProducts), &products); err != nil {
+		return false
+	}
+	expectedMoney := decimal.NewFromFloat(topUp.Money).Round(2)
+	for _, p := range products {
+		if p.ProductId != productID {
+			continue
+		}
+		if p.Quota != topUp.Amount {
+			continue
+		}
+		if !decimal.NewFromFloat(p.Price).Round(2).Equal(expectedMoney) {
+			continue
+		}
+		pCurrency := strings.ToUpper(strings.TrimSpace(p.Currency))
+		if pCurrency != "" && pCurrency != actualCurrency {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // 处理支付完成事件
 func handleCheckoutCompleted(c *gin.Context, event *CreemWebhookEvent) {
 	// 验证订单状态
 	if event.Object.Order.Status != "paid" {
 		logger.LogInfo(c.Request.Context(), common.LogText("Creem order not paid, ignored request_id=%s order_id=%s order_status=%s", event.Object.RequestId, event.Object.Order.Id, event.Object.Order.Status))
 		c.Status(http.StatusOK)
+		return
+	}
+
+	// 验证支付模式与实例环境一致（防止 test 回调入账生产）
+	actualMode := creemEventMode(event)
+	expectedMode := creemExpectedMode()
+	if actualMode != expectedMode {
+		logger.LogWarn(c.Request.Context(), common.LogText("Creem webhook rejected reason=mode_mismatch expected=%q actual=%q request_id=%s order_id=%s", expectedMode, actualMode, event.Object.RequestId, event.Object.Order.Id))
+		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}
 
@@ -308,16 +378,53 @@ func handleCheckoutCompleted(c *gin.Context, event *CreemWebhookEvent) {
 		return
 	}
 
+	actualCurrency := strings.ToUpper(strings.TrimSpace(event.Object.Order.Currency))
+	if actualCurrency == "" {
+		actualCurrency = strings.ToUpper(strings.TrimSpace(event.Object.Product.Currency))
+	}
+	actualProductID := strings.TrimSpace(event.Object.Product.Id)
+	if actualProductID == "" {
+		actualProductID = strings.TrimSpace(event.Object.Order.Product)
+	}
+
 	// Try complete subscription order first
 	LockOrder(referenceId)
 	defer UnlockOrder(referenceId)
-	if err := model.CompleteSubscriptionOrder(referenceId, common.GetJsonString(event), model.PaymentProviderCreem, ""); err == nil {
+	if subOrder := model.GetSubscriptionOrderByTradeNo(referenceId); subOrder != nil {
+		if subOrder.PaymentProvider != model.PaymentProviderCreem {
+			logger.LogWarn(c.Request.Context(), common.LogText("Creem subscription provider mismatch trade_no=%s provider=%s", referenceId, subOrder.PaymentProvider))
+			c.AbortWithStatus(http.StatusBadRequest)
+			return
+		}
+		if subOrder.PaymentEnvironment != "" && subOrder.PaymentEnvironment != actualMode {
+			logger.LogWarn(c.Request.Context(), common.LogText("Creem subscription environment mismatch trade_no=%s expected=%q actual=%q", referenceId, subOrder.PaymentEnvironment, actualMode))
+			c.AbortWithStatus(http.StatusForbidden)
+			return
+		}
+		plan, err := model.GetSubscriptionPlanById(subOrder.PlanId)
+		if err != nil || plan == nil || strings.TrimSpace(plan.CreemProductId) == "" || actualProductID != strings.TrimSpace(plan.CreemProductId) {
+			logger.LogWarn(c.Request.Context(), common.LogText("Creem subscription product mismatch trade_no=%s actual_product=%q", referenceId, actualProductID))
+			c.AbortWithStatus(http.StatusBadRequest)
+			return
+		}
+		expectedCents := creemExpectedCents(subOrder.Money, subOrder.PaymentAmount)
+		if expectedCents <= 0 || int64(event.Object.Order.AmountPaid) != expectedCents {
+			logger.LogWarn(c.Request.Context(), common.LogText("Creem subscription amount mismatch trade_no=%s expected_cents=%d actual_paid=%d", referenceId, expectedCents, event.Object.Order.AmountPaid))
+			c.AbortWithStatus(http.StatusBadRequest)
+			return
+		}
+		if subOrder.PaymentCurrency != "" && actualCurrency != strings.ToUpper(strings.TrimSpace(subOrder.PaymentCurrency)) {
+			logger.LogWarn(c.Request.Context(), common.LogText("Creem subscription currency mismatch trade_no=%s expected=%q actual=%q", referenceId, subOrder.PaymentCurrency, actualCurrency))
+			c.AbortWithStatus(http.StatusBadRequest)
+			return
+		}
+		if err := model.CompleteSubscriptionOrder(referenceId, common.GetJsonString(event), model.PaymentProviderCreem, ""); err != nil {
+			logger.LogError(c.Request.Context(), common.LogText("Creem subscription order processing failed trade_no=%s creem_order_id=%s error=%q", referenceId, event.Object.Order.Id, err.Error()))
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
 		logger.LogInfo(c.Request.Context(), common.LogText("Creem subscription order processed trade_no=%s creem_order_id=%s", referenceId, event.Object.Order.Id))
 		c.Status(http.StatusOK)
-		return
-	} else if err != nil && !errors.Is(err, model.ErrSubscriptionOrderNotFound) {
-		logger.LogError(c.Request.Context(), common.LogText("Creem subscription order processing failed trade_no=%s creem_order_id=%s error=%q", referenceId, event.Object.Order.Id, err.Error()))
-		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
 
@@ -328,35 +435,49 @@ func handleCheckoutCompleted(c *gin.Context, event *CreemWebhookEvent) {
 		return
 	}
 
-	logger.LogInfo(c.Request.Context(), common.LogText("Creem payment completed callback trade_no=%s creem_order_id=%s amount_paid=%d currency=%s product_name=%q customer_email=%q customer_name=%q", referenceId, event.Object.Order.Id, event.Object.Order.AmountPaid, event.Object.Order.Currency, event.Object.Product.Name, event.Object.Customer.Email, event.Object.Customer.Name))
+	logger.LogInfo(c.Request.Context(), common.LogText("Creem payment completed callback trade_no=%s creem_order_id=%s amount_paid=%d currency=%s product_id=%q", referenceId, event.Object.Order.Id, event.Object.Order.AmountPaid, actualCurrency, actualProductID))
 
 	// 查询本地订单确认存在
 	topUp := model.GetTopUpByTradeNo(referenceId)
-	if topUp == nil {
+	if topUp == nil || topUp.PaymentProvider != model.PaymentProviderCreem {
 		logger.LogWarn(c.Request.Context(), common.LogText("Creem top-up order not found trade_no=%s creem_order_id=%s", referenceId, event.Object.Order.Id))
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
 
+	if topUp.Status == common.TopUpStatusSuccess {
+		c.Status(http.StatusOK)
+		return
+	}
 	if topUp.Status != common.TopUpStatusPending {
 		logger.LogInfo(c.Request.Context(), common.LogText("Creem top-up order not pending, ignored trade_no=%s status=%s creem_order_id=%s", referenceId, topUp.Status, event.Object.Order.Id))
-		c.Status(http.StatusOK) // 已处理过的订单，返回成功避免重复处理
+		c.Status(http.StatusOK)
 		return
 	}
 
-	// 处理充值，传入客户邮箱和姓名信息
-	customerEmail := event.Object.Customer.Email
-	customerName := event.Object.Customer.Name
-
-	// 防护性检查，确保邮箱和姓名不为空字符串
-	if customerEmail == "" {
-		logger.LogWarn(c.Request.Context(), common.LogText("Creem callback customer email is empty trade_no=%s creem_order_id=%s", referenceId, event.Object.Order.Id))
+	if topUp.PaymentEnvironment != "" && topUp.PaymentEnvironment != actualMode {
+		logger.LogWarn(c.Request.Context(), common.LogText("Creem top-up environment mismatch trade_no=%s expected=%q actual=%q", referenceId, topUp.PaymentEnvironment, actualMode))
+		c.AbortWithStatus(http.StatusForbidden)
+		return
 	}
-	if customerName == "" {
-		logger.LogWarn(c.Request.Context(), common.LogText("Creem callback customer name is empty trade_no=%s creem_order_id=%s", referenceId, event.Object.Order.Id))
+	expectedCents := creemExpectedCents(topUp.Money, topUp.PaymentAmount)
+	if expectedCents <= 0 || int64(event.Object.Order.AmountPaid) != expectedCents {
+		logger.LogWarn(c.Request.Context(), common.LogText("Creem top-up amount mismatch trade_no=%s expected_cents=%d actual_paid=%d", referenceId, expectedCents, event.Object.Order.AmountPaid))
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	if actualCurrency == "" || (topUp.PaymentCurrency != "" && actualCurrency != strings.ToUpper(strings.TrimSpace(topUp.PaymentCurrency))) {
+		logger.LogWarn(c.Request.Context(), common.LogText("Creem top-up currency mismatch trade_no=%s expected=%q actual=%q", referenceId, topUp.PaymentCurrency, actualCurrency))
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	if !creemProductMatchesTopUp(actualProductID, topUp, actualCurrency) {
+		logger.LogWarn(c.Request.Context(), common.LogText("Creem top-up product mismatch trade_no=%s product_id=%q", referenceId, actualProductID))
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
 	}
 
-	err := model.RechargeCreem(referenceId, customerEmail, customerName, c.ClientIP())
+	err := model.RechargeCreem(referenceId, "", "", c.ClientIP())
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Creem top-up processing failed trade_no=%s creem_order_id=%s client_ip=%s error=%q", referenceId, event.Object.Order.Id, c.ClientIP(), err.Error()))
 		c.AbortWithStatus(http.StatusInternalServerError)
@@ -411,7 +532,7 @@ func genCreemLink(ctx context.Context, referenceId string, product *CreemProduct
 	}
 
 	// 序列化请求数据
-	jsonData, err := json.Marshal(requestData)
+	jsonData, err := common.Marshal(requestData)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request data: %v", err)
 	}
@@ -452,7 +573,7 @@ func genCreemLink(ctx context.Context, referenceId string, product *CreemProduct
 	}
 	// 解析响应
 	var checkoutResp CreemCheckoutResponse
-	err = json.Unmarshal(body, &checkoutResp)
+	err = common.Unmarshal(body, &checkoutResp)
 	if err != nil {
 		return "", fmt.Errorf("failed to parse response: %v", err)
 	}

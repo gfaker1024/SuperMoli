@@ -16,12 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { isAxiosError } from 'axios'
 import i18next from 'i18next'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { getSelf } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
   getServerMessage,
@@ -35,7 +35,9 @@ import { generateAffiliateLink } from '../lib'
 // Affiliate Hook
 // ============================================================================
 
-export function useAffiliate() {
+export function useAffiliate(options?: { fetchCode?: boolean }) {
+  const intent = useRef<{ quota: number; operation_id: string } | null>(null)
+  const pending = useRef(false)
   const [affiliateCode, setAffiliateCode] = useState<string>('')
   const [affiliateLink, setAffiliateLink] = useState<string>('')
   const [loading, setLoading] = useState(true)
@@ -67,31 +69,57 @@ export function useAffiliate() {
 
   // Transfer affiliate quota to balance
   const transferQuota = useCallback(async (quota: number): Promise<boolean> => {
+    if (pending.current) return false
+    if (intent.current && intent.current.quota !== quota) {
+      toast.error(
+        i18next.t(
+          'Retry the previous transfer amount before starting another transfer.'
+        )
+      )
+      return false
+    }
+    pending.current = true
+    setTransferring(true)
     try {
-      setTransferring(true)
-      const response = await transferAffiliateQuota({ quota })
+      intent.current ??= {
+        quota,
+        operation_id: crypto.randomUUID().replaceAll('-', ''),
+      }
+      const response = await transferAffiliateQuota(intent.current)
 
+      if (typeof response.success === 'boolean') intent.current = null
       if (response.success) {
         toast.success(
           getServerMessage(response) || i18next.t('Transfer successful')
         )
-        await getSelf()
         return true
       }
 
       handleServerError(response, i18next.t('Transfer failed'))
       return false
-    } catch (_error) {
-      handleServerError(_error, i18next.t('Transfer failed'))
+    } catch (error) {
+      if (isAxiosError(error) && error.response) {
+        const { status, data } = error.response
+        if (
+          status >= 400 &&
+          status < 500 &&
+          status !== 408 &&
+          data?.success === false
+        ) {
+          intent.current = null
+        }
+      }
+      handleServerError(error, i18next.t('Transfer failed'))
       return false
     } finally {
+      pending.current = false
       setTransferring(false)
     }
   }, [])
 
   useEffect(() => {
-    fetchAffiliateCode()
-  }, [fetchAffiliateCode])
+    if (options?.fetchCode !== false) void fetchAffiliateCode()
+  }, [fetchAffiliateCode, options?.fetchCode])
 
   return {
     affiliateCode,

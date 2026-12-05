@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCountdown } from '@/hooks/use-countdown'
+import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -34,6 +35,7 @@ import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
 
 import { AuthLayout } from '../auth-layout'
+import { AccountEmailUnavailable } from '../components/account-email-unavailable'
 
 export type ResetPasswordSearchParams = {
   email?: string
@@ -47,6 +49,8 @@ export function ResetPasswordConfirm({
   token,
 }: ResetPasswordConfirmProps) {
   const { t } = useTranslation()
+  const { status, statusVerified } = useStatus()
+  const available = statusVerified && status?.password_reset_enabled === true
   const navigate = useNavigate()
   const [newPassword, setNewPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -60,6 +64,7 @@ export function ResetPasswordConfirm({
   const isValidResetLink = Boolean(email && token)
 
   async function handleSubmit() {
+    if (!available) return
     if (!isValidResetLink || !email || !token) {
       toast.error(t('Invalid reset link, please request a new password reset'))
       return
@@ -108,6 +113,17 @@ export function ResetPasswordConfirm({
       )
       setTimeout(() => setCopied(false), 2000)
     }
+  }
+
+  if (!available && !newPassword) {
+    return (
+      <AuthLayout>
+        <div className='space-y-3'>
+          <h2 className='text-2xl font-semibold'>{t('Reset password')}</h2>
+          <AccountEmailUnavailable kind='password' />
+        </div>
+      </AuthLayout>
+    )
   }
 
   return (

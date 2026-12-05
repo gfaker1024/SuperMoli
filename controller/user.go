@@ -18,7 +18,6 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/QuantumNous/new-api/constant"
 
@@ -215,7 +214,7 @@ func writeLoginResponse(c *gin.Context, user *model.User, bundle *service.AuthBu
 }
 
 func Register(c *gin.Context) {
-	if !common.RegisterEnabled {
+	if !common.PublicRegistrationAllowed() {
 		common.ApiErrorT(c, "New user registration has been disabled by administrator")
 		return
 	}
@@ -410,7 +409,8 @@ func GetUser(c *gin.Context) {
 }
 
 type TransferAffQuotaRequest struct {
-	Quota int `json:"quota" binding:"required"`
+	OperationID string `json:"operation_id"`
+	Quota       int    `json:"quota" binding:"required"`
 }
 
 func TransferAffQuota(c *gin.Context) {
@@ -429,7 +429,7 @@ func TransferAffQuota(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	err = user.TransferAffQuotaToQuota(tran.Quota)
+	err = user.TransferAffQuotaToQuota(tran.Quota, tran.OperationID)
 	var message *common.Message
 	if errors.As(err, &message) {
 		common.ApiError(c, err)
@@ -444,6 +444,26 @@ func TransferAffQuota(c *gin.Context) {
 
 func GetAffCode(c *gin.Context) {
 	id := c.GetInt("id")
+	if common.ReferralRegistrationEnabled() {
+		grant, err := model.GetReferralChannel(id)
+		if err != nil {
+			common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Operation failed"), nil)
+			return
+		}
+		code := ""
+		if grant.Enabled {
+			user, err := model.GetUserById(id, false)
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			if user.Status == common.UserStatusEnabled {
+				code = user.AffCode
+			}
+		}
+		common.ApiSuccess(c, code)
+		return
+	}
 	user, err := model.GetUserById(id, true)
 	if err != nil {
 		common.ApiError(c, err)
@@ -1283,8 +1303,7 @@ func getTopUpLock(userID int) *topUpTryLock {
 }
 
 func TopUp(c *gin.Context) {
-	if !operation_setting.IsPaymentComplianceConfirmed() {
-		common.ApiErrorT(c, "Payment, redemption, subscription, and invitation reward features are disabled. The administrator must confirm compliance terms before enabling them.")
+	if !requirePaymentCompliance(c) {
 		return
 	}
 
@@ -1305,7 +1324,7 @@ func TopUp(c *gin.Context) {
 	if err != nil {
 		// 不向用户暴露兑换失败的细分原因，避免攻击者根据错误类型判断兑换码状态。
 		common.ApiErrorT(c, "Redemption failed, please try again later")
-		logger.LogError(c, common.LogText("failed to redeem key %s for user %d: %s", req.Key, id, err.Error()))
+		logger.LogError(c, common.LogText("failed to redeem code for user %d: %s", id, err.Error()))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{

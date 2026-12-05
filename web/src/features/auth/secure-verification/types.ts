@@ -46,11 +46,43 @@ export type SecurityProofScope =
   | 'admin.user.passkey.reset'
   | 'admin.user.2fa.disable'
   | 'admin.user.binding.clear'
+  | 'admin.corporate_purchase.confirm'
+  | 'admin.corporate_purchase.activate'
+  | 'admin.enterprise_trial.convert'
 
 /** ManageUser actions that change a user's status or role and need step-up. */
 export type AdminUserManageAction = 'disable' | 'enable' | 'promote' | 'demote'
 
 export type VerificationOperation =
+  | {
+      scope: 'admin.enterprise_trial.convert'
+      context: {
+        user_id: number
+        trade_no: string
+        operation_id: string
+        formal_group: string
+      }
+    }
+  | {
+      scope: 'admin.corporate_purchase.confirm'
+      context: {
+        purchase_id: string
+        operation_id: string
+        paid_cny_fen: number
+        receiving_account: string
+        receipt_reference: string
+      }
+    }
+  | {
+      scope: 'admin.corporate_purchase.activate'
+      context: {
+        purchase_id: string
+        operation_id: string
+        user_id: number
+        customer_ref: string
+        formal_group: string
+      }
+    }
   | { scope: 'channel.key.read'; context: { channel_id: number } }
   | {
       scope: 'account.binding.bind'
@@ -68,7 +100,15 @@ export type VerificationOperation =
     }
   | {
       scope: 'admin.user.manage'
-      context: { user_id: number; action: AdminUserManageAction }
+      context: {
+        user_id: number
+        action:
+          | AdminUserManageAction
+          | 'grant_referral'
+          | 'revoke_referral'
+          | 'set_referral_rate'
+        rebate_bps?: number
+      }
     }
   | {
       scope: 'admin.user.binding.clear'
@@ -98,6 +138,7 @@ export type VerificationOperation =
         | 'access_token.update'
         | 'access_token.revoke'
         | `admin.user.${string}`
+        | `admin.corporate_purchase.${string}`
       >
       context?: Record<string, never>
     }

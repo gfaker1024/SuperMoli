@@ -21,8 +21,9 @@ For commercial licensing, please contact support@quantumnous.com
  */
 
 // System Configuration Defaults
-export const DEFAULT_SYSTEM_NAME = 'New API'
-export const DEFAULT_LOGO = '/logo.png'
+// Product presentation defaults; upstream New API attribution remains intact.
+export const DEFAULT_SYSTEM_NAME = 'SuperMoli'
+export const DEFAULT_LOGO = '/supermoli-mark.svg'
 
 // LocalStorage Keys
 export const STORAGE_KEYS = {

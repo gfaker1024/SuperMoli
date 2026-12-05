@@ -5,10 +5,22 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/shopspring/decimal"
 	pancake "github.com/waffo-com/waffo-pancake-sdk-go"
 )
+
+// WaffoPancakeExpectedEnv returns the deployment-bound Pancake mode ("prod" by
+// default). Production instances refuse test-mode webhooks unless explicitly
+// opted into WAFFO_PANCAKE_TEST_MODE=true.
+func WaffoPancakeExpectedEnv() string {
+	if common.GetEnvOrDefaultBool("WAFFO_PANCAKE_TEST_MODE", false) {
+		return "test"
+	}
+	return "prod"
+}
 
 // WaffoPancakePriceSnapshot is the per-session price override sent with checkout.
 type WaffoPancakePriceSnapshot struct {
@@ -200,8 +212,36 @@ func VerifyConfiguredWaffoPancakeWebhook(payload string, signatureHeader string)
 	}, nil
 }
 
+func verifyWaffoPancakeOrderPayment(tradeNo string, expectedEnv string, expectedMoney float64, expectedCurrency string, event *WaffoPancakeWebhookEvent) error {
+	deploymentEnv := WaffoPancakeExpectedEnv()
+	actualMode := strings.ToLower(strings.TrimSpace(event.Mode))
+	if actualMode != deploymentEnv {
+		return fmt.Errorf("waffo pancake mode mismatch for tradeNo=%s: deployment=%q actual=%q", tradeNo, deploymentEnv, actualMode)
+	}
+	if orderEnv := strings.ToLower(strings.TrimSpace(expectedEnv)); orderEnv != "" && orderEnv != actualMode {
+		return fmt.Errorf("waffo pancake order environment mismatch for tradeNo=%s: expected=%q actual=%q", tradeNo, orderEnv, actualMode)
+	}
+	paidAmount, err := decimal.NewFromString(strings.TrimSpace(event.Data.Amount))
+	if err != nil || !paidAmount.GreaterThan(decimal.Zero) {
+		return fmt.Errorf("waffo pancake invalid paid amount for tradeNo=%s: %q", tradeNo, event.Data.Amount)
+	}
+	orderMoney := decimal.NewFromFloat(expectedMoney).Round(2)
+	if !orderMoney.GreaterThan(decimal.Zero) || !paidAmount.Round(2).Equal(orderMoney) {
+		return fmt.Errorf("waffo pancake amount mismatch for tradeNo=%s: expected=%s actual=%s", tradeNo, orderMoney.StringFixed(2), paidAmount.Round(2).StringFixed(2))
+	}
+	actualCurrency := strings.ToUpper(strings.TrimSpace(event.Data.Currency))
+	if actualCurrency == "" {
+		return fmt.Errorf("waffo pancake missing currency for tradeNo=%s", tradeNo)
+	}
+	if wantCurrency := strings.ToUpper(strings.TrimSpace(expectedCurrency)); wantCurrency != "" && actualCurrency != wantCurrency {
+		return fmt.Errorf("waffo pancake currency mismatch for tradeNo=%s: expected=%q actual=%q", tradeNo, wantCurrency, actualCurrency)
+	}
+	return nil
+}
+
 // ResolveWaffoPancakeTradeNo maps a verified webhook event to a local TopUp
-// trade_no via OrderMerchantExternalID, and rejects buyer-identity mismatches.
+// trade_no via OrderMerchantExternalID, and rejects buyer-identity, mode,
+// amount, or currency mismatches.
 func ResolveWaffoPancakeTradeNo(event *WaffoPancakeWebhookEvent) (string, error) {
 	if event == nil {
 		return "", fmt.Errorf("missing webhook event")
@@ -223,6 +263,9 @@ func ResolveWaffoPancakeTradeNo(event *WaffoPancakeWebhookEvent) (string, error)
 			expectedIdentity,
 			actualIdentity,
 		)
+	}
+	if err := verifyWaffoPancakeOrderPayment(tradeNo, topUp.PaymentEnvironment, topUp.Money, topUp.PaymentCurrency, event); err != nil {
+		return "", err
 	}
 	return tradeNo, nil
 }
@@ -250,6 +293,9 @@ func ResolveWaffoPancakeSubscriptionTradeNo(event *WaffoPancakeWebhookEvent) (st
 			expectedIdentity,
 			actualIdentity,
 		)
+	}
+	if err := verifyWaffoPancakeOrderPayment(tradeNo, order.PaymentEnvironment, order.Money, order.PaymentCurrency, event); err != nil {
+		return "", err
 	}
 	return tradeNo, nil
 }

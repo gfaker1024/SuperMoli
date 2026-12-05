@@ -192,11 +192,18 @@ func ClaimExternalAuthAssertionWithTx(tx *gorm.DB, purpose, assertion string, ex
 	if tx == nil || purpose == "" || assertion == "" || !expiresAt.After(now) {
 		return ErrAuthFlowInvalid
 	}
+	// MySQL clientFoundRows reports a no-op duplicate insert as one matched
+	// row. A per-attempt marker identifies the actual insert on every dialect.
+	var marker [16]byte
+	if _, err := rand.Read(marker[:]); err != nil {
+		return err
+	}
 	flow := AuthFlow{
 		TokenHash:  authFlowTokenHash("external:" + purpose + ":" + assertion),
 		Purpose:    purpose,
 		ExpiresAt:  expiresAt,
 		ConsumedAt: &now,
+		Payload:    base64.RawURLEncoding.EncodeToString(marker[:]),
 	}
 	result := tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "token_hash"}},
@@ -205,7 +212,11 @@ func ClaimExternalAuthAssertionWithTx(tx *gorm.DB, purpose, assertion string, ex
 	if result.Error != nil {
 		return result.Error
 	}
-	if result.RowsAffected != 1 {
+	var stored AuthFlow
+	if err := tx.Select("payload").Where("token_hash = ?", flow.TokenHash).Take(&stored).Error; err != nil {
+		return err
+	}
+	if stored.Payload != flow.Payload {
 		return ErrAuthFlowConsumed
 	}
 	return nil

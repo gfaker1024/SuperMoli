@@ -35,6 +35,61 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestAccountEmailOperationsRespectDeploymentAvailability(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		env     string
+		handler gin.HandlerFunc
+	}{
+		{"password reset email", "ACCOUNT_PASSWORD_RECOVERY_ENABLED", SendPasswordResetEmail},
+		{"password reset completion", "ACCOUNT_PASSWORD_RECOVERY_ENABLED", ResetPassword},
+		{"email binding start", "ACCOUNT_EMAIL_BINDING_ENABLED", EmailBindStart},
+		{"email binding resend", "ACCOUNT_EMAIL_BINDING_ENABLED", EmailBindResend},
+		{"email binding completion", "ACCOUNT_EMAIL_BINDING_ENABLED", EmailBind},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tc.env, "false")
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`))
+			tc.handler(c)
+			assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+			var response struct {
+				Success bool `json:"success"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+			assert.False(t, response.Success)
+		})
+	}
+}
+
+func TestAccountEmailAvailabilityStatus(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{{"", true}, {"true", true}, {"false", false}, {"invalid", false}} {
+		t.Run(tc.value, func(t *testing.T) {
+			t.Setenv("ACCOUNT_PASSWORD_RECOVERY_ENABLED", tc.value)
+			t.Setenv("ACCOUNT_EMAIL_BINDING_ENABLED", tc.value)
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/status", nil)
+			GetStatus(c)
+			var response struct {
+				Success bool `json:"success"`
+				Data    struct {
+					PasswordReset bool `json:"password_reset_enabled"`
+					EmailBinding  bool `json:"email_binding_enabled"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+			assert.True(t, response.Success)
+			assert.Equal(t, tc.want, response.Data.PasswordReset)
+			assert.Equal(t, tc.want, response.Data.EmailBinding)
+		})
+	}
+}
+
 func TestSecurityAccountDeletionRequiresScopedProof(t *testing.T) {
 	for _, scenario := range []string{"missing", "wrong scope", "expired", "consumed", "other session", "other account", "password disabled", "factor added"} {
 		t.Run(scenario, func(t *testing.T) {

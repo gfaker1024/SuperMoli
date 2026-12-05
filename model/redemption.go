@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 type Redemption struct {
@@ -148,7 +149,9 @@ func Redeem(key string, userId int) (quota int, err error) {
 	}
 	common.RandomSleep()
 	err = DB.Transaction(func(tx *gorm.DB) error {
-		err := lockForUpdate(tx).Where(keyCol+" = ?", key).First(redemption).Error
+		// SQL error traces can include bound values. The code remains a credential.
+		lookup := tx.Session(&gorm.Session{Logger: tx.Logger.LogMode(gormlogger.Silent)})
+		err := lockForUpdate(lookup).Where(keyCol+" = ?", key).First(redemption).Error
 		if err != nil {
 			return errors.New("invalid redemption code")
 		}
@@ -192,9 +195,7 @@ func (redemption *Redemption) Insert() error {
 	if err := common.ValidateWalletQuota(redemption.Quota); err != nil {
 		return err
 	}
-	var err error
-	err = DB.Create(redemption).Error
-	return err
+	return DB.Session(&gorm.Session{Logger: DB.Logger.LogMode(gormlogger.Silent)}).Create(redemption).Error
 }
 
 func (redemption *Redemption) SelectUpdate() error {

@@ -39,6 +39,9 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/reset_password",
 	"POST /api/user/reset",
 	"POST /api/user/register",
+	// Public proof-bound admission; these endpoints do not authorize by PAT.
+	"POST /api/onboarding/signup/email",
+	"POST /api/onboarding/signup/complete",
 	"GET /api/user/login/encryption-key",
 	"POST /api/user/login",
 	"POST /api/user/login/2fa",

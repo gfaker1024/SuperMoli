@@ -49,7 +49,7 @@ const headerExtensions = new Set([
   '.tsx',
 ])
 const protectedHeaderPattern =
-  /^\/\*\nCopyright \(C\)[\s\S]*?QuantumNous[\s\S]*?\*\/\n+/
+  /^\/\*\r?\nCopyright \(C\)[\s\S]*?QuantumNous[\s\S]*?\*\/(?:\r?\n)+/
 
 function extensionOf(path) {
   const index = path.lastIndexOf('.')
@@ -110,7 +110,7 @@ function stripProtectedHeaders(files) {
 
 function restoreProtectedHeaders(headers) {
   for (const [file, header] of headers) {
-    const content = readFileSync(file, 'utf8').replace(/^\n+/, '')
+    const content = readFileSync(file, 'utf8').replace(/^(?:\r?\n)+/, '')
     if (!content.startsWith(header)) {
       writeFileSync(file, header + content)
     }

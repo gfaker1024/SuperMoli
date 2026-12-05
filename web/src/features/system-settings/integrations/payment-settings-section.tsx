@@ -149,6 +149,7 @@ const paymentSchema = z.object({
   StripeUnitPrice: z.coerce.number().min(0),
   StripeMinTopUp: z.coerce.number().min(0),
   StripePromotionCodesEnabled: z.boolean(),
+  StripeCNYTopUpEnabled: z.boolean().default(false),
   CreemApiKey: z.string(),
   CreemWebhookSecret: z.string(),
   CreemTestMode: z.boolean(),
@@ -354,6 +355,7 @@ export function PaymentSettingsSection({
     mode: 'onChange', // Enable real-time validation
     defaultValues: {
       ...initialFormValues,
+      StripeCNYTopUpEnabled: initialFormValues.StripeCNYTopUpEnabled ?? false,
       PayMethods: formatJsonForEditor(initialFormValues.PayMethods),
       AmountOptions: formatJsonForEditor(initialFormValues.AmountOptions),
       AmountDiscount: formatJsonForEditor(initialFormValues.AmountDiscount),
@@ -435,6 +437,7 @@ export function PaymentSettingsSection({
       StripeUnitPrice: values.StripeUnitPrice,
       StripeMinTopUp: values.StripeMinTopUp,
       StripePromotionCodesEnabled: values.StripePromotionCodesEnabled,
+      StripeCNYTopUpEnabled: values.StripeCNYTopUpEnabled,
       CreemApiKey: values.CreemApiKey.trim(),
       CreemWebhookSecret: values.CreemWebhookSecret.trim(),
       CreemTestMode: values.CreemTestMode,
@@ -478,6 +481,7 @@ export function PaymentSettingsSection({
       StripePriceId: initialRef.current.StripePriceId.trim(),
       StripeUnitPrice: initialRef.current.StripeUnitPrice,
       StripeMinTopUp: initialRef.current.StripeMinTopUp,
+      StripeCNYTopUpEnabled: initialRef.current.StripeCNYTopUpEnabled ?? false,
       StripePromotionCodesEnabled:
         initialRef.current.StripePromotionCodesEnabled,
       CreemApiKey: initialRef.current.CreemApiKey.trim(),
@@ -585,6 +589,12 @@ export function PaymentSettingsSection({
       updates.push({ key: 'StripePriceId', value: sanitized.StripePriceId })
     }
 
+    if (sanitized.StripeCNYTopUpEnabled !== initial.StripeCNYTopUpEnabled) {
+      updates.push({
+        key: 'StripeCNYTopUpEnabled',
+        value: sanitized.StripeCNYTopUpEnabled,
+      })
+    }
     if (sanitized.StripeUnitPrice !== initial.StripeUnitPrice) {
       updates.push({ key: 'StripeUnitPrice', value: sanitized.StripeUnitPrice })
     }
@@ -1415,17 +1425,44 @@ export function PaymentSettingsSection({
                             type='number'
                             step='0.01'
                             min={0}
+                            disabled={currentFormValues.StripeCNYTopUpEnabled}
                             {...safeNumberFieldProps(field)}
                           />
                         </FormControl>
                         <FormDescription>
-                          {t('Minimum recharge amount in USD')}
+                          {currentFormValues.StripeCNYTopUpEnabled
+                            ? t(
+                                'CNY top-up must be between 10 and 2000 yuan, with at most two decimal places'
+                              )
+                            : t('Minimum recharge amount in USD')}
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
 
+                  <FormField
+                    control={form.control}
+                    name='StripeCNYTopUpEnabled'
+                    render={({ field }) => (
+                      <SettingsSwitchItem>
+                        <SettingsSwitchContent>
+                          <FormLabel>{t('Input amounts in CNY')}</FormLabel>
+                          <FormDescription>
+                            {t(
+                              'Use a CNY 0.01 Stripe Price. Amounts are entered in yuan; the unit price is CNY per USD of credit.'
+                            )}
+                          </FormDescription>
+                        </SettingsSwitchContent>
+                        <FormControl>
+                          <Switch
+                            checked={field.value}
+                            onCheckedChange={field.onChange}
+                          />
+                        </FormControl>
+                      </SettingsSwitchItem>
+                    )}
+                  />
                   <FormField
                     control={form.control}
                     name='StripePromotionCodesEnabled'

@@ -39,6 +39,8 @@ func TestMain(m *testing.M) {
 	if err := db.AutoMigrate(
 		&Task{},
 		&User{},
+		&OnboardingInvite{},
+		&EnterpriseTrial{},
 		&UserSession{},
 		&AuthFlow{},
 		&ExternalIdentityClaim{},
@@ -81,6 +83,8 @@ func truncateTables(t *testing.T) {
 		DB.Exec("DELETE FROM user_access_tokens")
 		DB.Exec("DELETE FROM user_oauth_bindings")
 		DB.Exec("DELETE FROM users")
+		DB.Exec("DELETE FROM enterprise_trials")
+		DB.Exec("DELETE FROM onboarding_invites")
 		DB.Exec("DELETE FROM logs")
 		DB.Exec("DELETE FROM channels")
 		DB.Exec("DELETE FROM quota_data")

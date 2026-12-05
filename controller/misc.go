@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -42,6 +41,9 @@ func GetStatus(c *gin.Context) {
 
 	cs := console_setting.GetConsoleSetting()
 	passkeySetting := system_setting.PasskeySettingsSnapshot()
+	// This readiness check takes the option read lock itself. Calling it while
+	// holding that lock deadlocks when an option refresh is waiting to write.
+	onboardingSignupAvailable := service.OnboardingSignupAvailable()
 	common.OptionMapRWMutex.RLock()
 	defer common.OptionMapRWMutex.RUnlock()
 
@@ -51,6 +53,8 @@ func GetStatus(c *gin.Context) {
 		"version":                     common.Version,
 		"start_time":                  common.StartTime,
 		"email_verification":          common.EmailVerificationEnabled,
+		"password_reset_enabled":      common.PasswordRecoveryEnabled(),
+		"email_binding_enabled":       common.EmailBindingEnabled(),
 		"github_oauth":                common.GitHubOAuthEnabled,
 		"github_client_id":            common.GitHubClientId,
 		"discord_oauth":               system_setting.GetDiscordSettings().Enabled,
@@ -87,9 +91,14 @@ func GetStatus(c *gin.Context) {
 		"chats":                         setting.Chats,
 		"demo_site_enabled":             operation_setting.DemoSiteEnabled,
 		"self_use_mode_enabled":         operation_setting.SelfUseModeEnabled,
-		"register_enabled":              common.RegisterEnabled,
+		"register_enabled":              common.PublicRegistrationAllowed(),
 		"password_login_enabled":        common.PasswordLoginEnabled,
-		"password_register_enabled":     common.PasswordRegisterEnabled,
+		"password_register_enabled":     common.PasswordRegisterEnabled && !common.InviteOnlyRegistration(),
+		"onboarding_invite_only":        common.InviteOnlyRegistration(),
+		"referral_registration_enabled": common.ReferralRegistrationEnabled(),
+		"onboarding_signup_enabled":     onboardingSignupAvailable,
+		"business_contact_email":        common.BusinessContactEmail(),
+		"business_contact_wechat":       common.BusinessContactWeChat(),
 		"default_use_auto_group":        setting.DefaultUseAutoGroup,
 
 		"password_login_encryption_enabled": common.PasswordLoginEncryptionEnabled,
@@ -217,6 +226,10 @@ func GetHomePageContent(c *gin.Context) {
 }
 
 func SendEmailVerification(c *gin.Context) {
+	if common.InviteOnlyRegistration() {
+		common.ApiErrorT(c, "New user registration has been disabled by administrator")
+		return
+	}
 	email, err := service.ValidateAccountEmail(c.Query("email"))
 	if err != nil {
 		writeSecurityOperationError(c, err)
@@ -252,6 +265,10 @@ func SendEmailVerification(c *gin.Context) {
 }
 
 func SendPasswordResetEmail(c *gin.Context) {
+	if !common.PasswordRecoveryEnabled() {
+		writeAccountStatusError(c, http.StatusServiceUnavailable, "Password recovery is currently unavailable. Please contact support.")
+		return
+	}
 	email := model.NormalizeEmail(c.Query("email"))
 	if err := common.Validate.Var(email, "required,email"); err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
@@ -295,8 +312,12 @@ type PasswordResetRequest struct {
 }
 
 func ResetPassword(c *gin.Context) {
+	if !common.PasswordRecoveryEnabled() {
+		writeAccountStatusError(c, http.StatusServiceUnavailable, "Password recovery is currently unavailable. Please contact support.")
+		return
+	}
 	var req PasswordResetRequest
-	err := json.NewDecoder(c.Request.Body).Decode(&req)
+	err := common.DecodeJson(c.Request.Body, &req)
 	if err != nil {
 		common.ApiError(c, err)
 		return

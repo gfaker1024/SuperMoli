@@ -326,6 +326,7 @@ export type BillingSettings = {
   StripeUnitPrice: number
   StripeMinTopUp: number
   StripePromotionCodesEnabled: boolean
+  StripeCNYTopUpEnabled?: boolean
   CreemApiKey: string
   CreemWebhookSecret: string
   CreemTestMode: boolean

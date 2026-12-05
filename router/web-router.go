@@ -14,8 +14,9 @@ import (
 
 // WebAssets holds the embedded dashboard frontend assets.
 type WebAssets struct {
-	BuildFS   embed.FS
-	IndexPage []byte
+	BuildFS             embed.FS
+	IndexPage           []byte
+	ActivationIndexPage []byte
 }
 
 func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.HandlerFunc) {
@@ -41,6 +42,18 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				return
 			}
 			c.Header("Cache-Control", "no-cache")
+			if c.Request.URL.Path == "/activate" || c.Request.URL.Path == "/activate/" {
+				c.Header("Cache-Control", "no-store")
+				c.Header("Referrer-Policy", "no-referrer")
+				// Proof-bearing documents must not load optional analytics or remote assets.
+				c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+				if len(assets.ActivationIndexPage) == 0 {
+					c.Status(http.StatusServiceUnavailable)
+					return
+				}
+				c.Data(http.StatusOK, "text/html; charset=utf-8", assets.ActivationIndexPage)
+				return
+			}
 			c.Data(http.StatusOK, "text/html; charset=utf-8", assets.IndexPage)
 		},
 	)

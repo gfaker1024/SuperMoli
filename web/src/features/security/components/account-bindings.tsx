@@ -31,6 +31,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { createOAuthAuthorization } from '@/features/auth/api'
+import { AccountEmailUnavailable } from '@/features/auth/components/account-email-unavailable'
 import {
   openOAuthPopup,
   type OAuthPopupExchange,
@@ -81,7 +82,9 @@ type PreparedOAuthBinding = AccountSecurityResult & {
 export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
   const { t } = useTranslation()
   const dialogs = useDialogs<DialogKey>()
-  const { status, loading } = useStatus()
+  const { status, statusVerified } = useStatus()
+  const emailBindingEnabled =
+    statusVerified && status?.email_binding_enabled === true
   const [customBindings, setCustomBindings] = useState<CustomOAuthBinding[]>([])
   const [unbindTarget, setUnbindTarget] = useState<CustomOAuthBinding | null>(
     null
@@ -227,7 +230,7 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
     closeDialogs()
   }, [security.sessionKey, closeDialogs])
 
-  if (!profile || !status || loading) return null
+  if (!profile) return null
 
   const bindings: BindingItem[] = [
     {
@@ -317,6 +320,7 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
 
   return (
     <>
+      {!emailBindingEnabled && <AccountEmailUnavailable kind='email' />}
       <ul
         aria-label={t('Account Bindings')}
         className='grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'
@@ -365,7 +369,9 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
                 className='h-7 shrink-0 px-2.5 text-xs'
                 onClick={binding.onBind}
                 disabled={
-                  bindingsLocked || (binding.isBound && binding.id !== 'email')
+                  (binding.id === 'email' && !emailBindingEnabled) ||
+                  bindingsLocked ||
+                  (binding.isBound && binding.id !== 'email')
                 }
               >
                 {actionLabel}

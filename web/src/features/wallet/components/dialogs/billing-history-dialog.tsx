@@ -17,10 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Search, Copy, Check, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
+import { LoadingState } from '@/components/loading-state'
 import { StatusBadge } from '@/components/status-badge'
 import {
   AlertDialog,
@@ -45,7 +46,11 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { formatCurrencyFromUSD } from '@/lib/currency'
+import { toIntlLocale } from '@/i18n/languages'
+import {
+  formatCurrencyFromUSD,
+  formatStripePaymentAmount,
+} from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 
 import { useBillingHistory } from '../../hooks/use-billing-history'
@@ -60,11 +65,16 @@ interface BillingHistoryDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+const CorporatePurchaseDialog = lazy(
+  () => import('@/features/corporate-purchases/admin-dialog')
+)
+
 export function BillingHistoryDialog({
   open,
   onOpenChange,
 }: BillingHistoryDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const {
     records,
     total,
@@ -78,9 +88,11 @@ export function BillingHistoryDialog({
     handlePageSizeChange,
     handleSearch,
     handleCompleteOrder,
-  } = useBillingHistory()
+    refresh,
+  } = useBillingHistory({ enabled: open })
 
   const [confirmTradeNo, setConfirmTradeNo] = useState<string | null>(null)
+  const [purchaseUser, setPurchaseUser] = useState<number | null>(null)
   const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
 
   const totalPages = Math.ceil(total / pageSize)
@@ -97,7 +109,7 @@ export function BillingHistoryDialog({
   return (
     <>
       <Dialog
-        open={open}
+        open={open && !purchaseUser}
         onOpenChange={onOpenChange}
         title={t('Billing History')}
         description={t(
@@ -248,11 +260,17 @@ export function BillingHistoryDialog({
                             {t('Amount')}
                           </Label>
                           <div className='text-sm font-semibold'>
-                            {formatCurrencyFromUSD(record.amount, {
-                              digitsLarge: 2,
-                              digitsSmall: 2,
-                              abbreviate: false,
-                            })}
+                            {formatCurrencyFromUSD(
+                              record.payment_method === 'stripe' &&
+                                record.payment_environment
+                                ? record.money
+                                : record.amount,
+                              {
+                                digitsLarge: 2,
+                                digitsSmall: 2,
+                                abbreviate: false,
+                              }
+                            )}
                           </div>
                         </div>
                         <div className='space-y-1'>
@@ -260,12 +278,29 @@ export function BillingHistoryDialog({
                             {t('Payment')}
                           </Label>
                           <div className='text-sm font-semibold text-red-600'>
-                            {formatNumber(record.money)}
+                            {record.payment_method === 'stripe'
+                              ? formatStripePaymentAmount(
+                                  record.payment_amount,
+                                  record.payment_currency,
+                                  locale
+                                )
+                              : formatNumber(record.money, locale)}
                           </div>
                         </div>
                       </div>
 
                       {/* Admin Actions */}
+                      {isAdmin && record.user_id > 0 && (
+                        <Button
+                          className='mt-4'
+                          size='sm'
+                          variant='outline'
+                          disabled={completing}
+                          onClick={() => setPurchaseUser(record.user_id)}
+                        >
+                          {t('Enterprise purchases')}
+                        </Button>
+                      )}
                       {isAdmin && record.status === 'pending' && (
                         <div className='mt-4 flex justify-end'>
                           <Button
@@ -321,6 +356,17 @@ export function BillingHistoryDialog({
           )}
         </div>
       </Dialog>
+
+      {open && purchaseUser && isAdmin && (
+        <Suspense fallback={<LoadingState />}>
+          <CorporatePurchaseDialog
+            userId={purchaseUser}
+            username={`${t('User ID')} #${purchaseUser}`}
+            onClose={() => setPurchaseUser(null)}
+            onSuccess={() => void refresh()}
+          />
+        </Suspense>
+      )}
 
       {/* Confirm Complete Order Dialog */}
       <AlertDialog

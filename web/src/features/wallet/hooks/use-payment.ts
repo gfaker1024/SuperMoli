@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
@@ -32,6 +32,7 @@ import {
   isApiSuccess,
 } from '../api'
 import {
+  buildStripeAmountRequest,
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
@@ -81,30 +82,104 @@ export async function requestPaymentAmount(
   return Number.parseFloat(response.data)
 }
 
-export function usePayment() {
+export function usePayment(
+  options: {
+    stripeCNYRate?: string
+    stripeEnabled?: boolean
+    stripeCreditMultiplier?: number
+  } = {}
+) {
   const [amount, setAmount] = useState<number>(0)
+  const [creditedUSD, setCreditedUSD] = useState<number | undefined>()
+  const quoteSequence = useRef(0)
+  const cnyQuote = useRef<{
+    amount: number
+    rate: string
+    quota: number
+  } | null>(null)
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
 
-  // Calculate payment amount
+  // Keep only the latest quote: delayed responses must not overwrite newer input.
   const calculatePaymentAmount = useCallback(
-    async (topupAmount: number, paymentType: string) => {
+    async (topupAmount: number, paymentType: string, reportError = false) => {
+      const sequence = ++quoteSequence.current
+      cnyQuote.current = null
+      setCalculating(true)
+      setAmount(0)
+      setCreditedUSD(undefined)
       try {
-        setCalculating(true)
-        const calculatedAmount = await requestPaymentAmount(
-          topupAmount,
-          paymentType
-        )
+        let calculatedAmount = 0
+        let credited: number | undefined
+        let quota = 0
+        const rate = isStripePayment(paymentType)
+          ? options.stripeCNYRate
+          : undefined
+        if (rate !== undefined) {
+          const request = buildStripeAmountRequest(topupAmount, rate)
+          if (!request) return 0
+          if (!options.stripeEnabled) {
+            // A preview cannot submit payments while the merchant is unavailable.
+            calculatedAmount = topupAmount
+            credited =
+              (topupAmount / Number(rate)) *
+              (options.stripeCreditMultiplier ?? 1)
+          } else {
+            const response = await calculateStripeAmount(request)
+            if (!isApiSuccess(response)) {
+              if (reportError && sequence === quoteSequence.current) {
+                handleServerError(response, i18next.t('Payment request failed'))
+              }
+              return 0
+            }
+            if (
+              !isApiSuccess(response) ||
+              response.exchange_rate !== rate ||
+              !response.credited_usd ||
+              !Number.isSafeInteger(response.credited_quota) ||
+              (response.credited_quota ?? 0) <= 0
+            ) {
+              return 0
+            }
+            calculatedAmount = Number(response.data)
+            credited = Number(response.credited_usd)
+            quota = response.credited_quota ?? 0
+            if (
+              !Number.isFinite(calculatedAmount) ||
+              calculatedAmount !== topupAmount ||
+              !Number.isFinite(credited) ||
+              credited <= 0
+            ) {
+              return 0
+            }
+          }
+        } else {
+          calculatedAmount = await requestPaymentAmount(
+            topupAmount,
+            paymentType
+          )
+        }
+        if (sequence !== quoteSequence.current) return 0
+        if (rate !== undefined && options.stripeEnabled) {
+          cnyQuote.current = { amount: topupAmount, rate, quota }
+        }
         setAmount(calculatedAmount)
+        setCreditedUSD(credited)
         return calculatedAmount
-      } catch {
-        setAmount(0)
+      } catch (error) {
+        if (reportError && sequence === quoteSequence.current) {
+          handleServerError(error, i18next.t('Payment request failed'))
+        }
         return 0
       } finally {
-        setCalculating(false)
+        if (sequence === quoteSequence.current) setCalculating(false)
       }
     },
-    []
+    [
+      options.stripeCNYRate,
+      options.stripeEnabled,
+      options.stripeCreditMultiplier,
+    ]
   )
 
   // Process payment
@@ -115,10 +190,32 @@ export function usePayment() {
 
         const isStripe = isStripePayment(paymentType)
         const amount = Math.floor(topupAmount)
+        const stripeRequest = buildStripeAmountRequest(
+          topupAmount,
+          options.stripeCNYRate
+        )
+        if (
+          isStripe &&
+          options.stripeCNYRate !== undefined &&
+          (!options.stripeEnabled ||
+            !stripeRequest ||
+            calculating ||
+            amount <= 0 ||
+            creditedUSD === undefined ||
+            cnyQuote.current?.amount !== topupAmount ||
+            cnyQuote.current?.rate !== options.stripeCNYRate)
+        ) {
+          return false
+        }
 
         const response = isStripe
           ? await requestStripePayment({
-              amount,
+              ...(stripeRequest && options.stripeCNYRate !== undefined
+                ? {
+                    ...stripeRequest,
+                    expected_credited_quota: cnyQuote.current?.quota,
+                  }
+                : { amount }),
               payment_method: 'stripe',
             })
           : await requestPayment({
@@ -133,7 +230,11 @@ export function usePayment() {
 
         // Handle Stripe payment
         if (isStripe && response.data?.pay_link) {
-          window.open(response.data.pay_link as string, '_blank')
+          const payLink = response.data.pay_link as string
+          const popup = window.open(payLink, '_blank', 'noopener,noreferrer')
+          if (!popup) {
+            window.location.assign(payLink)
+          }
           toast.success(i18next.t('Redirecting to payment page...'))
           return true
         }
@@ -156,11 +257,12 @@ export function usePayment() {
         setProcessing(false)
       }
     },
-    []
+    [options.stripeCNYRate, options.stripeEnabled, calculating, creditedUSD]
   )
 
   return {
     amount,
+    creditedUSD,
     calculating,
     processing,
     calculatePaymentAmount,

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { toast } from 'sonner'
 
+import { reportClientError } from './sentry'
 import {
   getServerErrorMessage,
   getServerErrorSources,
@@ -25,6 +26,25 @@ import {
 } from './server-error-message'
 
 const reportedErrors = new WeakSet<object>()
+
+function extractRequestId(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const response = (
+    error as {
+      response?: {
+        status?: number
+        headers?: Record<string, unknown>
+      }
+    }
+  ).response
+  if (!response?.headers) return undefined
+  const raw =
+    response.headers['x-request-id'] ??
+    response.headers['x-oneapi-request-id'] ??
+    response.headers['X-Request-Id'] ??
+    response.headers['X-Oneapi-Request-Id']
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined
+}
 
 /** Also used when a failure has already been presented inline. */
 export function markServerErrorHandled(error: unknown): void {
@@ -43,8 +63,21 @@ export function handleServerError(
   if (reported) return
   const message =
     presentation?.title || getServerErrorMessage(error, fallbackMessage)
-  if (presentation?.description) {
-    toast.error(message, { description: presentation.description })
+  const requestId = extractRequestId(error)
+  const status = (error as { response?: { status?: number } })?.response?.status
+  if (typeof status === 'number' && status >= 500) {
+    reportClientError(`HTTP ${status}: ${message}`, {
+      request_id: requestId || '',
+      status: String(status),
+    })
+  }
+  const descriptionParts: string[] = []
+  if (presentation?.description) descriptionParts.push(presentation.description)
+  if (requestId && typeof status === 'number' && status >= 500) {
+    descriptionParts.push(`Request ID: ${requestId}`)
+  }
+  if (descriptionParts.length > 0) {
+    toast.error(message, { description: descriptionParts.join(' · ') })
   } else {
     toast.error(message)
   }

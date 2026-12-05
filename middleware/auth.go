@@ -78,6 +78,9 @@ func authHelper(c *gin.Context, minRole int) {
 		return
 	}
 	setDashboardAuthContext(c, user, identity, useAccessToken)
+	if strings.HasPrefix(c.Request.URL.Path, "/pg/") && !enforceEnterpriseTrial(c, user.Id) {
+		return
+	}
 	if lookup != nil {
 		setAccessTokenContext(c, lookup)
 	}
@@ -444,6 +447,9 @@ func TokenOrUserAuth() func(c *gin.Context) {
 				return
 			}
 			setDashboardAuthContext(c, user, identity, false)
+			if !enforceEnterpriseTrial(c, user.Id) {
+				return
+			}
 			c.Next()
 			return
 		}
@@ -640,6 +646,9 @@ func TokenAuth() func(c *gin.Context) {
 
 		err = SetupContextForToken(c, token, parts...)
 		if err != nil {
+			return
+		}
+		if !enforceEnterpriseTrial(c, token.UserId) {
 			return
 		}
 		c.Next()

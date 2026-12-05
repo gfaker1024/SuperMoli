@@ -27,7 +27,35 @@ import { SignUpForm } from './components/sign-up-form'
 
 export function SignUp() {
   const { t } = useTranslation()
-  const { status } = useStatus()
+  const { status, statusVerified } = useStatus()
+  const referral = new URLSearchParams(window.location.search).get('aff') ?? ''
+  const activationLink =
+    statusVerified &&
+    status?.referral_registration_enabled === true &&
+    /^[A-Za-z0-9_-]{1,32}$/.test(referral)
+      ? `/activate#referral=${encodeURIComponent(referral)}`
+      : '/activate'
+
+  if (!statusVerified || status?.onboarding_invite_only !== false) {
+    return (
+      <AuthLayout>
+        <h2 className='text-2xl font-semibold'>{t('Activate account')}</h2>
+        <p>
+          {status?.referral_registration_enabled === true
+            ? t(
+                'Use a referral code from an approved channel. Verify your email to register.'
+              )
+            : t('Account creation requires an email-bound invitation.')}
+        </p>
+        <a className='text-primary underline' href={activationLink}>
+          {t('Activate account')}
+        </a>
+        <Link to='/sign-in' className='text-primary underline'>
+          {t('Sign in')}
+        </Link>
+      </AuthLayout>
+    )
+  }
 
   return (
     <AuthLayout>

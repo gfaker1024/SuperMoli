@@ -884,6 +884,7 @@ func legacyGitHubBindingAudits(t *testing.T) ([]model.AuditLog, []string) {
 }
 
 func TestOAuthLoginLegacyGitHubBindingRequiresAccountEvidence(t *testing.T) {
+	t.Setenv("ONBOARDING_INVITE_ONLY", "false")
 	const declined = "This GitHub account cannot be linked to an existing account automatically, please sign in or register another way and then link GitHub in account settings"
 	tests := []struct {
 		name              string
@@ -1122,4 +1123,22 @@ func TestOAuthBindIgnoresLegacyGitHubUsernames(t *testing.T) {
 			assert.Equal(t, "This GitHub account has already been bound", result.Message)
 		})
 	}
+}
+
+func TestOAuthInvitationAdmissionPreservesExistingLogin(t *testing.T) {
+	user, _ := setupSecurityEnrollmentTest(t)
+	old := common.RegisterEnabled
+	common.RegisterEnabled = true
+	t.Cleanup(func() { common.RegisterEnabled = old })
+	t.Setenv("ONBOARDING_INVITE_ONLY", "true")
+	provider := &legacyGitHubOAuthProvider{providerUserID: "invite-provider-001", legacyID: "new-customer"}
+	denied := legacyGitHubOAuthLogin(t, provider)
+	assert.Contains(t, denied.Body.String(), `"success":false`)
+	var count int64
+	require.NoError(t, model.DB.Model(&model.User{}).Where("github_id = ?", provider.providerUserID).Count(&count).Error)
+	assert.Zero(t, count)
+	require.NoError(t, model.DB.Model(user).Update("github_id", provider.providerUserID).Error)
+	existing := legacyGitHubOAuthLogin(t, provider)
+	assert.Contains(t, existing.Body.String(), `"success":true`)
+	assert.NotEmpty(t, existing.Header().Values("Set-Cookie"))
 }

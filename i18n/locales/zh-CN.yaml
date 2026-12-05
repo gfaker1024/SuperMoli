@@ -92,3 +92,8 @@ channel.upstream_update_added_models: "新增模型示例（展示 {{.Shown}}/{{
 channel.upstream_update_removed_models: "删除模型示例（展示 {{.Shown}}/{{.Total}}）：{{.Models}}"
 channel.upstream_update_failed_channels: "失败渠道 ID（展示 {{.Shown}}/{{.Total}}）：{{.Ids}}"
 channel.upstream_update_more_omitted: "（其余 {{.Count}} 个已省略）"
+
+email.onboarding.subject: "激活您的账户"
+email.onboarding.instruction: "您申请了账户激活。仅在您本人发起申请时继续操作。"
+email.onboarding.continue: "继续激活"
+email.onboarding.expiry: "此链接10分钟内有效，请勿转发。若非本人申请，请忽略此邮件。"

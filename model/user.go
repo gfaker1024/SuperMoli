@@ -584,41 +584,65 @@ func inviteUser(inviterId int) error {
 	return nil
 }
 
-func (user *User) TransferAffQuotaToQuota(quota int) error {
-	// 检查quota是否小于最小额度
-	if float64(quota) < common.QuotaPerUnit {
+func (user *User) TransferAffQuotaToQuota(quota int, operations ...string) error {
+	if quota <= 0 || common.ValidateWalletQuota(quota) != nil || float64(quota) < common.QuotaPerUnit {
 		return common.NewMessage("Minimum transfer quota is {{min}}!", map[string]any{"min": logger.FormatQuota(common.QuotaFromFloat(common.QuotaPerUnit))})
 	}
-
-	// 开始数据库事务
-	tx := DB.Begin()
-	if tx.Error != nil {
-		return tx.Error
+	operation := ""
+	if len(operations) > 0 {
+		operation = operations[0]
 	}
-	defer tx.Rollback() // 确保在函数退出时事务能回滚
-
-	// 加锁查询用户以确保数据一致性
-	err := lockForUpdate(tx).First(user, user.Id).Error
-	if err != nil {
-		return err
+	if (operation != "" && !onboardingOperationID.MatchString(operation)) || (common.ReferralRewardsEnabled() && operation == "") {
+		return common.NewMessage("Invalid parameters")
 	}
-
-	// 再次检查用户的AffQuota是否足够
-	if user.AffQuota < quota {
-		return common.NewMessage("Invitation quota is insufficient!")
+	credited := false
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&User{}).Where("id = ?", user.Id).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+			return err
+		}
+		var current User
+		if err := lockForUpdate(tx).Where("id = ? AND status = ?", user.Id, common.UserStatusEnabled).Take(&current).Error; err != nil {
+			return err
+		}
+		reference := fmt.Sprintf("transfer:%d:%s", user.Id, operation)
+		if operation != "" {
+			var previous ReferralSettlement
+			err := tx.Where("reference = ?", reference).Take(&previous).Error
+			if err == nil {
+				if previous.Kind != "transfer" || previous.InviterId != user.Id || previous.Quota != quota {
+					return common.NewMessage("Transfer operation conflicts with previous request")
+				}
+				return nil
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
+		if current.AffQuota < quota {
+			return common.NewMessage("Invitation quota is insufficient!")
+		}
+		if current.Quota > common.MaxWalletQuota-quota {
+			return ErrWalletQuotaLimitExceeded
+		}
+		updated := tx.Model(&User{}).Where("id = ? AND aff_quota >= ? AND quota <= ?", user.Id, quota, common.MaxWalletQuota-quota).Updates(map[string]any{"aff_quota": gorm.Expr("aff_quota - ?", quota), "quota": gorm.Expr("quota + ?", quota)})
+		if updated.Error != nil {
+			return updated.Error
+		}
+		if updated.RowsAffected != 1 {
+			return common.NewMessage("Invitation quota is insufficient!")
+		}
+		if operation != "" {
+			if err := tx.Create(&ReferralSettlement{Reference: reference, Kind: "transfer", InviterId: user.Id, UserId: user.Id, Quota: quota, QuotaPerUnit: strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64), CreatedAt: getDBTimestamp(tx)}).Error; err != nil {
+				return err
+			}
+		}
+		credited = true
+		return nil
+	})
+	if err == nil && credited {
+		syncCreditUserQuotaCache(user.Id, quota, common.LogText("referral transfer"))
 	}
-
-	// 更新用户额度
-	user.AffQuota -= quota
-	user.Quota += quota
-
-	// 保存用户状态
-	if err := tx.Save(user).Error; err != nil {
-		return err
-	}
-
-	// 提交事务
-	return tx.Commit().Error
+	return err
 }
 
 func (user *User) prepareForInsert(tx *gorm.DB) error {
@@ -738,11 +762,17 @@ func (user *User) FinishInsert(inviterId int) {
 // This is used for OAuth registration where user creation and binding need to be atomic.
 // Post-creation tasks (sidebar config, logs, inviter rewards) are handled after the transaction commits.
 func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
+	return user.insertWithInitialQuota(tx, common.QuotaForNewUser)
+}
+
+// Keep native password/email/settings initialization while controlled signup
+// explicitly grants no funds, independently of legacy signup bonus options.
+func (user *User) insertWithInitialQuota(tx *gorm.DB, initialQuota int) error {
 	return withNormalizedEmailLock(tx, user.Email, func(tx *gorm.DB) error {
 		if err := user.prepareForInsert(tx); err != nil {
 			return err
 		}
-		user.Quota = common.QuotaForNewUser
+		user.Quota = initialQuota
 		user.AffCode = common.GetRandomString(4)
 
 		// 初始化用户设置
@@ -833,6 +863,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 		}
 	}
 	if err = tx.Model(&current).Omit(
+		"inviter_id",
 		"access_token",
 		"quota",
 		"used_quota",
@@ -1248,11 +1279,8 @@ func ValidateAccessToken(token string) (*User, error) {
 	return user, nil
 }
 
-// GetUserQuota gets quota from Redis first, falls back to DB if needed
+// GetUserQuota reads committed funds independently of the statistics batching setting.
 func GetUserQuota(id int, fromDB bool) (quota int, err error) {
-	if !fromDB && common.RedisEnabled {
-		return getUserQuotaCache(id)
-	}
 	err = DB.Model(&User{}).Where("id = ?", id).Select("quota").Find(&quota).Error
 	if err != nil {
 		return 0, err
@@ -1344,23 +1372,10 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	if err := common.ValidateWalletQuota(quota); err != nil {
 		return err
 	}
-	if !db && common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, quota)
-		gopool.Go(func() {
-			if err := cacheIncrUserQuota(id, int64(quota)); err != nil {
-				common.SysLog(common.LogText("failed to increase user quota: %s", err.Error()))
-			}
-		})
-		return nil
-	}
 	if err := increaseUserQuota(id, quota); err != nil {
 		return err
 	}
-	gopool.Go(func() {
-		if err := cacheIncrUserQuota(id, int64(quota)); err != nil {
-			common.SysLog(common.LogText("failed to increase user quota: %s", err.Error()))
-		}
-	})
+	syncCreditUserQuotaCache(id, quota, "quota increase")
 	return nil
 }
 
@@ -1388,17 +1403,13 @@ func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota cannot be negative")
 	}
-	gopool.Go(func() {
-		err := cacheDecrUserQuota(id, int64(quota))
-		if err != nil {
-			common.SysLog(common.LogText("failed to decrease user quota: %s", err.Error()))
-		}
-	})
-	if !db && common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, -quota)
-		return nil
+	if err := decreaseUserQuota(id, quota); err != nil {
+		return err
 	}
-	return decreaseUserQuota(id, quota)
+	if cacheErr := invalidateUserCache(id); cacheErr != nil {
+		common.SysError(common.LogText("failed to invalidate user quota cache: %s", cacheErr.Error()))
+	}
+	return nil
 }
 
 func decreaseUserQuota(id int, quota int) (err error) {

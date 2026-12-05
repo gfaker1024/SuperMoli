@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,7 +31,13 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useSidebarConfig } from '../use-sidebar-config'
 import { useSidebarData } from '../use-sidebar-data'
 
+const referralRequests = vi.hoisted(() => ({ read: vi.fn() }))
+vi.mock('@/features/auth/onboarding/api', () => ({
+  onboardingRequest: referralRequests.read,
+}))
+
 beforeEach(() => {
+  referralRequests.read.mockReset().mockResolvedValue({ enabled: false })
   vi.stubGlobal('localStorage', {
     getItem: () => null,
     setItem: () => undefined,
@@ -179,4 +185,71 @@ describe('audit log sidebar entry', () => {
     expect(titles).not.toContain('Usage Logs')
     expect(titles).toContain('Audit Logs')
   })
+})
+
+describe('referral navigation eligibility', () => {
+  it('only an approved account gets Referral Program beside Wallet, and a new account cannot reuse that grant', async () => {
+    referralRequests.read.mockResolvedValue({ enabled: true })
+    const { result } = sidebarFor()
+    await waitFor(() =>
+      expect(
+        result.current
+          .find((group) => group.id === 'personal')
+          ?.items.map((item) => item.title)
+      ).toEqual(['Wallet', 'Referral Program', 'Profile', 'Security & Access'])
+    )
+    referralRequests.read.mockResolvedValue({ enabled: false })
+    act(() =>
+      useAuthStore
+        .getState()
+        .auth.setUser({ id: 2, username: 'new-account', role: 1 })
+    )
+    await waitFor(() =>
+      expect(
+        result.current
+          .flatMap((group) => group.items)
+          .some((item) => item.title === 'Referral Program')
+      ).toBe(false)
+    )
+  })
+  it('a failed qualification read never reveals the program menu', async () => {
+    referralRequests.read.mockRejectedValue(new Error('unavailable'))
+    const { result } = sidebarFor()
+    await waitFor(() => expect(referralRequests.read).toHaveBeenCalled())
+    expect(
+      result.current
+        .flatMap((group) => group.items)
+        .some((item) => item.title === 'Referral Program')
+    ).toBe(false)
+  })
+
+  it.each([{ available_quota: 500000 }, { history_quota: 500000 }])(
+    'an account with revoked access can still reach past rewards (%j)',
+    async (quota) => {
+      referralRequests.read.mockResolvedValue({ enabled: false, ...quota })
+      const { result } = sidebarFor()
+      await waitFor(() =>
+        expect(result.current.flatMap((group) => group.items)).toContainEqual(
+          expect.objectContaining({ url: '/referrals' })
+        )
+      )
+    }
+  )
+})
+
+it('hiding Wallet does not hide an eligible account’s independent Referral Program', async () => {
+  referralRequests.read.mockResolvedValue({ enabled: true })
+  const { result } = sidebarFor({ personal: { enabled: true, topup: false } })
+  await waitFor(() =>
+    expect(
+      result.current
+        .flatMap((group) => group.items)
+        .some((item) => item.title === 'Referral Program')
+    ).toBe(true)
+  )
+  expect(
+    result.current
+      .flatMap((group) => group.items)
+      .some((item) => item.title === 'Wallet')
+  ).toBe(false)
 })
