@@ -18,8 +18,8 @@
 2. **Hardened Multi-Provider Payment Security**
    - Stripe CNY/USD wallet top-up with fixed quota quotes, read-only secret file mounts (`STRIPE_API_SECRET_FILE` / `STRIPE_WEBHOOK_SECRET_FILE`), canonical API verification, and payment audit/risk records.
    - Strict environment isolation (`test` vs `live`/`prod`), exact amount/currency/product verification, compliance fail-closed gates, and email overwrite protection across Stripe, Creem, Waffo, Waffo Pancake, and Epay.
-3. **Configurable Branding & Opt-In Observability**
-   - Configurable landing page brand and business contacts (`BUSINESS_CONTACT_EMAIL`, `BUSINESS_CONTACT_WECHAT`) with zero hardcoded private info.
+3. **Dual-Theme Landing Page, Configurable Branding & Opt-In Observability**
+   - Responsive light/dark commercial homepage with an interactive multi-step Product Tour (`cURL` / `Python` / `Node.js` examples), 7-locale i18n, and configurable business contacts (`BUSINESS_CONTACT_EMAIL`, `BUSINESS_CONTACT_WECHAT`) with zero hardcoded private info.
    - Standard `X-Request-Id` response correlation and opt-in scrubbed Sentry error reporting (`SENTRY_DSN` / `VITE_SENTRY_DSN`, disabled by default).
 
 ---

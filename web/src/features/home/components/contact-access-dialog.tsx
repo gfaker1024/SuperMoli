@@ -23,13 +23,27 @@ import { CopyButton } from '@/components/copy-button'
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
+import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
-export function ContactAccessDialog() {
+export type ContactAccessDialogProps = {
+  triggerLabel?: string
+  triggerVariant?: 'default' | 'outline' | 'ghost' | 'link'
+  triggerClassName?: string
+  showArrow?: boolean
+}
+
+export function ContactAccessDialog(props: ContactAccessDialogProps) {
   const { t } = useTranslation()
   const { status } = useStatus()
+  const isAuthenticated = Boolean(useAuthStore((state) => state.auth.user))
   const businessEmail = status?.business_contact_email?.trim() || ''
   const businessWeChat = status?.business_contact_wechat?.trim() || ''
   const hasContactDetails = Boolean(businessEmail || businessWeChat)
+  const triggerLabel = props.triggerLabel ?? t('Contact for account access')
+  const triggerVariant = props.triggerVariant ?? 'default'
+  const showArrow = props.showArrow ?? true
+
   return (
     <Dialog
       title={t('Contact for account access')}
@@ -38,20 +52,36 @@ export function ContactAccessDialog() {
       )}
       trigger={
         <Button
-          size='lg'
-          className='h-auto min-h-11 max-w-full py-3 whitespace-normal'
+          size={triggerVariant === 'link' ? 'sm' : 'lg'}
+          variant={triggerVariant}
+          className={cn(
+            triggerVariant === 'link'
+              ? 'h-auto px-0 py-0 text-sm font-medium'
+              : 'h-auto min-h-11 max-w-full py-3 whitespace-normal',
+            props.triggerClassName
+          )}
         >
-          {t('Contact for account access')} <span aria-hidden>↗</span>
+          {triggerLabel}
+          {showArrow && <span aria-hidden='true'>→</span>}
         </Button>
       }
       footer={
-        <Button variant='outline' render={<Link to='/sign-in' />}>
-          {t('Sign in')}
-        </Button>
+        isAuthenticated ? (
+          <Button variant='outline' render={<Link to='/dashboard' />}>
+            {t('Go to Dashboard')}
+          </Button>
+        ) : (
+          <Button
+            variant='outline'
+            render={<Link to='/sign-in' preload={false} />}
+          >
+            {t('Sign in')}
+          </Button>
+        )
       }
     >
       <div className='space-y-5'>
-        {hasContactDetails && (
+        {hasContactDetails ? (
           <div className='bg-muted rounded-xl border p-5'>
             {businessEmail && (
               <div>
@@ -83,6 +113,12 @@ export function ContactAccessDialog() {
                   />
                 </div>
               </div>
+            )}
+          </div>
+        ) : (
+          <div className='bg-muted/50 text-muted-foreground rounded-xl border border-dashed p-4 text-sm leading-relaxed'>
+            {t(
+              'Direct business contact channels are currently being updated. If you already received an invitation, open your activation link or sign in below.'
             )}
           </div>
         )}
