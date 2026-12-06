@@ -22,6 +22,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  isRedirect,
   RouterProvider,
 } from '@tanstack/react-router'
 import {
@@ -43,6 +44,7 @@ import { ActivationPage } from '@/features/auth/onboarding'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
+import { Route as SignInRoute } from '@/routes/(auth)/sign-in'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -315,9 +317,10 @@ it('the preview copies a clearly marked placeholder request without calling an u
 
 it('page navigation has real targets and preserves the original project attribution', async () => {
   renderHome()
-  const main = await screen.findByRole('main', { name: 'SuperMoli platform' })
+  const banner = await screen.findByRole('banner')
+  await screen.findByRole('main', { name: 'SuperMoli platform' })
   for (const id of ['capabilities', 'solutions', 'trust']) {
-    expect(main.querySelector(`a[href="#${id}"]`)).not.toBeNull()
+    expect(banner.querySelector(`a[href="#${id}"]`)).not.toBeNull()
     expect(document.querySelector(`#${id}`)).toBeVisible()
   }
   expect(
@@ -328,6 +331,169 @@ it('page navigation has real targets and preserves the original project attribut
           link.getAttribute('href') === 'https://github.com/QuantumNous/new-api'
       )
   ).toBe(true)
+})
+
+it('product tour advances via next button and step indicators without network requests', async () => {
+  const user = userEvent.setup()
+  renderHome()
+  const preview = await screen.findByRole('figure', { name: 'Product preview' })
+  expect(within(preview).getByText('1 / 5')).toBeVisible()
+  expect(within(preview).getByText('Unified model catalog')).toBeVisible()
+  expect(
+    within(preview).getByRole('button', { name: 'Go to step 1' })
+  ).toHaveAttribute('aria-current', 'step')
+
+  await user.click(within(preview).getByRole('button', { name: 'Next' }))
+  expect(within(preview).getByText('2 / 5')).toBeVisible()
+  expect(within(preview).getByText('Test API calls quickly')).toBeVisible()
+  expect(
+    within(preview).getByRole('button', { name: 'Go to step 2' })
+  ).toHaveAttribute('aria-current', 'step')
+
+  await user.click(
+    within(preview).getByRole('button', { name: 'Go to step 4' })
+  )
+  expect(within(preview).getByText('4 / 5')).toBeVisible()
+  expect(within(preview).getByText('Scoped key management')).toBeVisible()
+  expect(requests.some((r) => r.url.startsWith('/v1/'))).toBe(false)
+})
+
+it('product tour switches code example languages and copies matching placeholder snippets', async () => {
+  const user = userEvent.setup()
+  renderHome()
+  const preview = await screen.findByRole('figure', { name: 'Product preview' })
+  const write = vi.spyOn(navigator.clipboard, 'writeText')
+
+  const pythonTab = within(preview).getByRole('tab', { name: 'Python' })
+  await user.click(pythonTab)
+  expect(pythonTab).toHaveAttribute('aria-selected', 'true')
+  await user.click(
+    within(preview).getByRole('button', { name: 'Copy request example' })
+  )
+  expect(write).toHaveBeenLastCalledWith(
+    expect.stringContaining('from openai import OpenAI')
+  )
+  expect(write).toHaveBeenLastCalledWith(
+    expect.stringContaining('YOUR_API_KEY')
+  )
+
+  const nodeTab = within(preview).getByRole('tab', { name: 'Node.js' })
+  await user.click(nodeTab)
+  expect(nodeTab).toHaveAttribute('aria-selected', 'true')
+  await user.click(
+    within(preview).getByRole('button', { name: 'Copy request example' })
+  )
+  expect(write).toHaveBeenLastCalledWith(
+    expect.stringContaining('import OpenAI from "openai"')
+  )
+  expect(requests.some((r) => r.url.startsWith('/v1/'))).toBe(false)
+})
+
+it('contact dialog displays a clear fallback notice when business contacts are not configured', async () => {
+  const user = userEvent.setup()
+  renderHome()
+  const main = await screen.findByRole('main', { name: 'SuperMoli platform' })
+  await user.click(
+    within(main).getAllByRole('button', {
+      name: 'Contact for account access',
+    })[0]
+  )
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Contact for account access',
+  })
+  expect(
+    within(dialog).getByText(
+      'Direct business contact channels are currently being updated. If you already received an invitation, open your activation link or sign in below.'
+    )
+  ).toBeVisible()
+  expect(dialog.querySelector('form, input, textarea')).toBeNull()
+})
+
+it('authenticated users can open the bottom contact dialog without hanging and see the dashboard link', async () => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
+  const user = userEvent.setup()
+  renderHome()
+  const main = await screen.findByRole('main', { name: 'SuperMoli platform' })
+  const contactButtons = within(main).getAllByRole('button', {
+    name: 'Contact for account access',
+  })
+  const bottomTrigger = contactButtons.at(-1)
+  expect(bottomTrigger).toBeDefined()
+  if (!bottomTrigger) throw new Error('Bottom contact button not found')
+  await user.click(bottomTrigger)
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Contact for account access',
+  })
+  expect(
+    within(dialog).getByRole('button', { name: 'Go to Dashboard' })
+  ).toHaveAttribute('href', '/dashboard')
+  expect(
+    within(dialog).queryByRole('button', { name: 'Sign in' })
+  ).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  )
+})
+
+it('preloading /sign-in while authenticated does not throw an href redirect, while direct navigation redirects', async () => {
+  const futureEpoch = Math.floor(Date.now() / 1000) + 3600
+  useAuthStore.getState().auth.setBundle({
+    access_token: 'dummy',
+    token_type: 'Bearer',
+    access_expires_at: futureEpoch,
+    user: { id: 1, username: 'admin', role: 100 },
+    session: {
+      sid: 'sid-test-1',
+      current: true,
+      login_method: 'password',
+      ip: '127.0.0.1',
+      user_agent: 'vitest',
+      created_at: futureEpoch - 60,
+      last_active_at: futureEpoch - 30,
+      expires_at: futureEpoch,
+    },
+  })
+
+  type SignInBeforeLoad = (context: {
+    search?: { redirect?: string }
+    preload: boolean
+  }) => Promise<void>
+  const beforeLoad = SignInRoute.options.beforeLoad as SignInBeforeLoad
+
+  await expect(
+    beforeLoad({ search: {}, preload: true })
+  ).resolves.toBeUndefined()
+
+  let caught: unknown
+  try {
+    await beforeLoad({ search: {}, preload: false })
+  } catch (error) {
+    caught = error
+  }
+  expect(isRedirect(caught)).toBe(true)
+  if (isRedirect(caught)) {
+    expect((caught.options as { href?: string }).href).toBe('/dashboard')
+  }
+})
+
+it('service mode triggers open the configured business contact dialog without fake forms', async () => {
+  siteBranding = {
+    business_contact_email: 'sales@example.com',
+  }
+  const user = userEvent.setup()
+  renderHome()
+  const main = await screen.findByRole('main', { name: 'SuperMoli platform' })
+  await user.click(
+    within(main).getByRole('button', { name: 'Contact enterprise team' })
+  )
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Contact for account access',
+  })
+  expect(
+    within(dialog).getByRole('link', { name: 'sales@example.com' })
+  ).toBeVisible()
+  expect(dialog.querySelector('form, input, textarea')).toBeNull()
 })
 
 it('language changes update the homepage and business dialog without reload', async () => {

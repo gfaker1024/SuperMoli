@@ -16,8 +16,69 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+
+/*
+ * Dual-theme homepage styles adapted from SuperMoli Prototype V2.7.
+ * Light mode uses crisp slate surfaces with warm coral-red accents;
+ * dark mode faithfully restores V2.7's #050914 canvas, red-orange
+ * CTA gradient, layered neutral-grey Product Tour, and ambient cards.
+ */
+.supermoli-home-footer {
+  background: var(--background);
+}
+
+.supermoli-home-footer > div {
+  max-width: var(--public-content-width);
+}
+
+.dark .supermoli-home-footer {
+  --muted-foreground: #c4cedf;
+  border-color: rgba(255, 255, 255, 0.08);
+  background: #050914;
+}
+
 .supermoli-home {
+  --home-red: #d93829;
+  --home-orange: #e85a2a;
+  --home-cta-start: #d93829;
+  --home-cta-end: #f06434;
+  --home-warm-line: rgba(217, 56, 41, 0.28);
+  --home-link: #c53a24;
+  --home-link-hover: #a12917;
+  --home-canvas: var(--background);
+  --home-surface: #ffffff;
+  --home-surface-subtle: #f3f5fa;
+  --home-surface-border: rgba(25, 34, 53, 0.1);
+  --home-tour-frame-bg: linear-gradient(145deg, #ffffff, #f5f7fc);
+  --home-tour-bar-bg: #f1f4fa;
+  --home-tour-side-bg: #f6f8fc;
+  --home-tour-code-bg: #f8fafd;
+  --home-tour-stack-mid: linear-gradient(125deg, #e5e9f2, #d8dfec);
+  --home-tour-stack-back: linear-gradient(125deg, #d6dce8, #c7d0e0);
+  --home-tour-popover-bg: #ffffff;
   min-width: 0;
+  background: var(--home-canvas);
+}
+
+.dark .supermoli-home {
+  --home-red: #f04438;
+  --home-orange: #ff713d;
+  --home-cta-start: #ed302b;
+  --home-cta-end: #ff713d;
+  --home-warm-line: rgba(240, 68, 56, 0.34);
+  --home-link: #ff8b5b;
+  --home-link-hover: #ffc078;
+  --home-canvas: #050914;
+  --home-surface: #0b101c;
+  --home-surface-subtle: #0e1322;
+  --home-surface-border: rgba(255, 255, 255, 0.1);
+  --home-tour-frame-bg: linear-gradient(135deg, #111d30, #0b1220);
+  --home-tour-bar-bg: #101a2c;
+  --home-tour-side-bg: #0b1322;
+  --home-tour-code-bg: #080e19;
+  --home-tour-stack-mid: linear-gradient(125deg, #343a46, #222936);
+  --home-tour-stack-back: linear-gradient(125deg, #565c68, #363c48);
+  --home-tour-popover-bg: #080e20;
 }
 
 .supermoli-home .home-container {
@@ -26,75 +87,753 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .supermoli-home .home-section {
-  padding-block: clamp(3.5rem, 7vw, 6rem);
-  scroll-margin-top: 6rem;
+  padding-block: clamp(3.25rem, 6vw, 4.75rem);
+  scroll-margin-top: 5.5rem;
 }
 
 .supermoli-home .home-eyebrow {
-  color: var(--primary);
+  color: var(--home-orange);
   font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.supermoli-home .home-eyebrow-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.supermoli-home .home-eyebrow-line::before {
+  width: 1.5rem;
+  height: 1px;
+  background: var(--home-red);
+  content: '';
+}
+
+.supermoli-home .home-headline-accent {
+  color: var(--home-red);
+}
+
+.supermoli-home .home-arrow-accent {
+  color: var(--home-orange);
 }
 
 .supermoli-home .home-heading {
-  margin-top: 0.75rem;
-  font-size: clamp(1.8rem, 3vw, 2.6rem);
-  font-weight: 650;
-  line-height: 1.2;
+  margin-top: 0.625rem;
+  font-size: clamp(1.7rem, 3vw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.24;
   letter-spacing: -0.025em;
 }
 
 .supermoli-home .home-description {
-  max-width: 44rem;
-  margin-top: 1rem;
+  max-width: 40rem;
+  margin-top: 0.75rem;
   color: var(--muted-foreground);
-  line-height: 1.85;
+  font-size: 0.9rem;
+  line-height: 1.8;
 }
 
+.supermoli-home .home-btn-gradient {
+  border: 0;
+  background: linear-gradient(105deg, var(--home-cta-start), var(--home-cta-end));
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(240, 68, 56, 0.2);
+}
+
+.supermoli-home .home-btn-gradient:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 10px 30px rgba(240, 68, 56, 0.32);
+}
+
+.supermoli-home .home-btn-outline {
+  border-color: var(--home-warm-line);
+  background: transparent;
+}
+
+.supermoli-home .home-btn-outline:hover {
+  border-color: var(--home-orange);
+  box-shadow: 0 0 22px rgba(240, 68, 56, 0.12);
+}
+
+.supermoli-home .home-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--home-link);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.supermoli-home .home-text-link:hover {
+  color: var(--home-link-hover);
+  text-decoration: none;
+}
+
+/* Hero Ambient Background */
 .supermoli-home .home-hero {
-  background: radial-gradient(
-    ellipse at 80% 35%,
-    color-mix(in oklch, var(--primary) 8%, transparent),
-    transparent 60%
-  );
+  isolation: isolate;
 }
 
-.supermoli-home .home-preview::before {
+.supermoli-home .home-hero::before {
   position: absolute;
   z-index: 0;
-  inset: -0.8rem 0.8rem 2.5rem;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) + 0.25rem);
-  background: var(--muted);
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse at 76% 36%,
+      rgba(217, 56, 41, 0.08),
+      transparent 46%
+    ),
+    radial-gradient(
+      ellipse at 20% 20%,
+      rgba(37, 99, 235, 0.05),
+      transparent 50%
+    );
+  pointer-events: none;
   content: '';
 }
 
-.supermoli-home .home-section-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 1rem;
-  padding-block: 0.5rem;
+.dark .supermoli-home .home-hero::before {
+  background:
+    radial-gradient(
+      ellipse at 74% 40%,
+      rgba(25, 79, 150, 0.24),
+      transparent 44%
+    ),
+    radial-gradient(
+      ellipse at 82% 72%,
+      rgba(240, 68, 56, 0.11),
+      transparent 40%
+    );
+}
+
+/* Hero Bottom 4-Pillar Feature Strip */
+.supermoli-home .home-feature-mini {
+  padding-inline: 0.75rem;
+}
+
+.supermoli-home .home-icon-ring {
+  border: 1px solid rgba(240, 68, 56, 0.42);
+  background: rgba(240, 68, 56, 0.06);
+  color: var(--home-orange);
+}
+
+.dark .supermoli-home .home-icon-ring {
+  background: rgba(240, 68, 56, 0.08);
+}
+
+@media (min-width: 64rem) {
+  .supermoli-home .home-feature-mini {
+    padding-inline: 1.25rem;
+    border-right: 1px solid var(--home-surface-border);
+  }
+
+  .supermoli-home .home-feature-mini:first-child {
+    padding-left: 0;
+  }
+
+  .supermoli-home .home-feature-mini:last-child {
+    border-right: 0;
+  }
+}
+
+/* Layered Interactive Product Tour */
+.supermoli-home .home-tour-stage {
+  padding-top: 0.9rem;
+  padding-right: 0.9rem;
+}
+
+.supermoli-home .home-tour-stack {
+  position: absolute;
+  inset: 0.9rem 0.9rem 0 0;
+  border-radius: 0.65rem;
+  border: 1px solid var(--home-surface-border);
+  pointer-events: none;
+}
+
+.supermoli-home .home-tour-stack-mid {
+  background: var(--home-tour-stack-mid);
+  transform: translate(7px, -7px);
+}
+
+.supermoli-home .home-tour-stack-back {
+  background: var(--home-tour-stack-back);
+  transform: translate(14px, -14px);
+}
+
+.supermoli-home .home-tour-screen {
+  border: 1px solid rgba(130, 145, 170, 0.3);
+  border-radius: 0.65rem;
+  background: var(--home-tour-frame-bg);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.14);
+}
+
+.dark .supermoli-home .home-tour-screen {
+  border-color: rgba(174, 186, 204, 0.3);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.48),
+    0 0 0 1px rgba(175, 185, 201, 0.05);
+}
+
+.supermoli-home .home-tour-appbar {
+  border-bottom: 1px solid var(--home-surface-border);
+  background: var(--home-tour-bar-bg);
+}
+
+.supermoli-home .home-tour-brand-badge {
+  background: linear-gradient(135deg, #f04438, #ff9b5b);
+}
+
+.supermoli-home .home-tour-search-chip {
+  border: 1px solid var(--home-surface-border);
+  color: var(--muted-foreground);
+}
+
+.supermoli-home .home-tour-sidebar {
+  border-right: 1px solid var(--home-surface-border);
+  background: var(--home-tour-side-bg);
+}
+
+.supermoli-home .home-tour-side-item {
+  border: 1px solid transparent;
+  color: var(--muted-foreground);
+}
+
+.supermoli-home .home-tour-side-item.is-active {
+  border-color: rgba(240, 68, 56, 0.25);
+  background: rgba(240, 68, 56, 0.12);
   color: var(--foreground);
-  font-size: 0.875rem;
   font-weight: 500;
 }
 
-.supermoli-home .home-section-link:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 4px;
+.supermoli-home .home-tour-chip {
+  border: 1px solid rgba(240, 68, 56, 0.35);
+  background: rgba(240, 68, 56, 0.08);
+  color: var(--home-link);
 }
 
-.supermoli-home .home-section-link:hover {
-  color: var(--primary);
+.supermoli-home .home-tour-model-card {
+  border-color: var(--home-surface-border);
+  background: var(--home-surface);
+  opacity: 0.8;
 }
 
-.supermoli-home .home-cta {
+.supermoli-home .home-tour-model-card.is-selected {
+  border-color: rgba(240, 68, 56, 0.55);
   background: linear-gradient(
-    110deg,
-    color-mix(in oklch, var(--primary) 5%, var(--background)),
-    var(--background)
+    145deg,
+    rgba(240, 68, 56, 0.12),
+    var(--home-surface)
   );
+  opacity: 1;
+  transform: translateY(-2px);
+}
+
+.supermoli-home .home-tour-icon-warm {
+  background: rgba(240, 68, 56, 0.15);
+  color: var(--home-orange);
+}
+
+.supermoli-home .home-tour-icon-blue {
+  background: rgba(59, 130, 246, 0.15);
+  color: #3b82f6;
+}
+
+.dark .supermoli-home .home-tour-icon-blue {
+  color: #8bc3ff;
+}
+
+.supermoli-home .home-tour-icon-violet {
+  background: rgba(139, 92, 246, 0.15);
+  color: #7c3aed;
+}
+
+.dark .supermoli-home .home-tour-icon-violet {
+  color: #bba6ff;
+}
+
+.supermoli-home .home-tour-code,
+.supermoli-home .home-tour-usage {
+  border-color: var(--home-surface-border);
+  background: var(--home-tour-code-bg);
+}
+
+.supermoli-home .home-code-method {
+  color: #7c3aed;
+  font-weight: 600;
+}
+
+.dark .supermoli-home .home-code-method {
+  color: #bd9dff;
+}
+
+.supermoli-home .home-code-string {
+  color: #c2410c;
+}
+
+.dark .supermoli-home .home-code-string {
+  color: #ffb17e;
+}
+
+.supermoli-home .home-tour-bars i {
+  display: block;
+  background: linear-gradient(180deg, #ffac72, #f04438);
+  animation: home-tour-bar 1.2s ease-in-out infinite alternate;
+  transform-origin: bottom;
+}
+
+.supermoli-home .home-tour-bars i:nth-child(2n) {
+  animation-delay: 0.2s;
+}
+
+.supermoli-home .home-tour-bars i:nth-child(3n) {
+  animation-delay: 0.4s;
+}
+
+.supermoli-home .home-tour-dock {
+  border-top: 1px solid var(--home-surface-border);
+  background: var(--home-tour-popover-bg);
+}
+
+.supermoli-home .home-tour-progress {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  background: rgba(130, 145, 170, 0.18);
+}
+
+.supermoli-home .home-tour-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--home-cta-start), var(--home-cta-end));
+  transform-origin: left center;
+  animation: home-tour-progress 2.8s linear forwards;
+}
+
+.supermoli-home .home-tour-progress-fill.is-paused {
+  animation-play-state: paused;
+}
+
+.supermoli-home .home-tour-lang-tab {
+  color: var(--muted-foreground);
+}
+
+.supermoli-home .home-tour-lang-tab:hover {
+  color: var(--foreground);
+}
+
+.supermoli-home .home-tour-lang-tab.is-active {
+  background: rgba(240, 68, 56, 0.14);
+  color: var(--home-link);
+}
+
+.supermoli-home .home-tour-step-badge {
+  color: var(--home-orange);
+}
+
+.supermoli-home .home-tour-dot {
+  background: var(--muted-foreground);
+  opacity: 0.35;
+}
+
+.supermoli-home .home-tour-dot.is-on {
+  width: 1rem;
+  background: var(--home-orange);
+  opacity: 1;
+  box-shadow: 0 0 8px rgba(255, 113, 61, 0.45);
+}
+
+.supermoli-home .home-tour-live-dot {
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.65);
+  transition:
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.supermoli-home .home-tour-live-dot.is-paused {
+  background: var(--home-orange);
+  box-shadow: 0 0 6px rgba(255, 113, 61, 0.45);
+}
+
+.supermoli-home .home-tour-paused-pill {
+  border: 1px solid var(--home-surface-border);
+  background: var(--home-surface-subtle);
+  color: var(--muted-foreground);
+}
+
+/* Model Ecosystem Marquee Strip */
+.supermoli-home .home-partner-strip {
+  contain: layout style paint;
+  background: linear-gradient(
+    90deg,
+    rgba(241, 244, 250, 0.9),
+    rgba(252, 241, 238, 0.85)
+  );
+}
+
+.dark .supermoli-home .home-partner-strip {
+  background: linear-gradient(
+    90deg,
+    rgba(12, 19, 34, 0.96),
+    rgba(24, 17, 28, 0.92)
+  );
+}
+
+.supermoli-home .home-partner-inner {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+}
+
+@media (min-width: 64rem) {
+  .supermoli-home .home-partner-inner {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+}
+
+.supermoli-home .home-partner-marquee {
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000 6%,
+    #000 94%,
+    transparent 100%
+  );
+}
+
+.supermoli-home .home-partner-track {
+  display: flex;
+  width: max-content;
+  animation: home-partner-scroll 42s linear infinite;
+  will-change: transform;
+}
+
+.supermoli-home .home-partner-marquee:hover .home-partner-track {
+  animation-play-state: paused;
+}
+
+.supermoli-home .home-partner-logos {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2rem;
+  padding-inline: 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.supermoli-home .home-partner-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--muted-foreground);
+  transition: color 0.2s ease;
+}
+
+.supermoli-home .home-partner-item:hover {
+  color: var(--foreground);
+}
+
+.supermoli-home .home-partner-logo {
+  display: inline-flex;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+  transition: color 0.2s ease;
+}
+
+.supermoli-home .home-partner-item:hover .home-partner-logo {
+  color: var(--home-orange);
+}
+
+/* Trust Section & Cards */
+.supermoli-home .home-trust-section {
+  background: linear-gradient(180deg, rgba(243, 245, 250, 0.72), transparent);
+}
+
+.dark .supermoli-home .home-trust-section {
+  background: linear-gradient(
+    180deg,
+    rgba(14, 13, 24, 0.92),
+    rgba(15, 12, 21, 0.95)
+  );
+}
+
+.supermoli-home .home-trust-section::before {
+  position: absolute;
+  inset: auto 0 0;
+  height: 12rem;
+  background: radial-gradient(
+    ellipse at 18% 100%,
+    rgba(240, 68, 56, 0.12),
+    transparent 58%
+  );
+  pointer-events: none;
+  content: '';
+}
+
+.supermoli-home .home-trust-card {
+  border-color: var(--home-surface-border);
+  background: var(--home-surface);
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.dark .supermoli-home .home-trust-card {
+  background: linear-gradient(
+    145deg,
+    rgba(23, 22, 33, 0.96),
+    rgba(9, 13, 24, 0.98)
+  );
+}
+
+.supermoli-home .home-trust-card::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--home-red), transparent);
+  opacity: 0.55;
+  content: '';
+}
+
+.supermoli-home .home-trust-card:hover {
+  border-color: rgba(255, 113, 61, 0.45);
+  transform: translateY(-3px);
+}
+
+.supermoli-home .home-card-icon {
+  background: rgba(240, 68, 56, 0.1);
+  color: var(--home-orange);
+}
+
+/* Multimodal Capabilities Cards */
+.supermoli-home .home-cap-card {
+  border-color: var(--home-surface-border);
+  background: var(--home-surface);
+  transition:
+    transform 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.supermoli-home .home-cap-card:hover {
+  border-color: rgba(255, 113, 61, 0.5);
+  transform: translateY(-4px);
+}
+
+.supermoli-home .home-cap-card::before {
+  position: absolute;
+  inset: 0;
+  opacity: 0.55;
+  pointer-events: none;
+  content: '';
+}
+
+.dark .supermoli-home .home-cap-card::before {
+  opacity: 0.72;
+}
+
+.supermoli-home .home-cap-text::before {
+  background:
+    radial-gradient(
+      ellipse at 95% 88%,
+      rgba(240, 68, 56, 0.28),
+      transparent 52%
+    ),
+    linear-gradient(135deg, transparent 50%, rgba(255, 93, 56, 0.1));
+}
+
+.supermoli-home .home-cap-image::before {
+  background:
+    radial-gradient(
+      ellipse at 90% 92%,
+      rgba(255, 113, 61, 0.3),
+      transparent 48%
+    ),
+    radial-gradient(
+      ellipse at 88% 24%,
+      rgba(174, 47, 80, 0.16),
+      transparent 40%
+    );
+}
+
+.supermoli-home .home-cap-video::before {
+  background:
+    radial-gradient(
+      ellipse at 92% 90%,
+      rgba(255, 113, 61, 0.22),
+      transparent 50%
+    ),
+    radial-gradient(
+      ellipse at 90% 15%,
+      rgba(64, 105, 176, 0.2),
+      transparent 48%
+    );
+}
+
+.supermoli-home .home-cap-tag {
+  border: 1px solid var(--home-surface-border);
+  background: var(--home-surface-subtle);
+  color: var(--muted-foreground);
+}
+
+.dark .supermoli-home .home-cap-tag {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* Service Mode Cards */
+.supermoli-home .home-service-card {
+  border-color: var(--home-surface-border);
+  background: var(--home-surface);
+}
+
+.dark .supermoli-home .home-service-card {
+  background: linear-gradient(
+    145deg,
+    rgba(15, 20, 33, 0.98),
+    rgba(8, 12, 22, 0.98)
+  );
+}
+
+.supermoli-home .home-service-card::before {
+  position: absolute;
+  top: -5.5rem;
+  right: -4.5rem;
+  width: 16rem;
+  height: 16rem;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    rgba(240, 68, 56, 0.12),
+    transparent 68%
+  );
+  pointer-events: none;
+  content: '';
+}
+
+.supermoli-home .home-service-card-enterprise {
+  border-color: var(--home-warm-line);
+}
+
+.dark .supermoli-home .home-service-card-enterprise {
+  background: linear-gradient(
+    145deg,
+    rgba(28, 17, 27, 0.98),
+    rgba(8, 12, 22, 0.98)
+  );
+}
+
+.supermoli-home .home-service-index,
+.supermoli-home .home-check-icon {
+  color: var(--home-orange);
+}
+
+.supermoli-home .home-service-tag {
+  border: 1px solid rgba(240, 68, 56, 0.28);
+  background: rgba(240, 68, 56, 0.08);
+  color: var(--home-link);
+}
+
+/* Bottom CTA Band */
+.supermoli-home .home-cta-band {
+  border-color: var(--home-warm-line);
+  background: linear-gradient(
+    105deg,
+    rgba(252, 238, 234, 0.92),
+    rgba(255, 246, 242, 0.96),
+    rgba(245, 247, 252, 0.96)
+  );
+}
+
+.dark .supermoli-home .home-cta-band {
+  background: linear-gradient(
+    100deg,
+    rgba(30, 14, 24, 0.98),
+    rgba(48, 20, 25, 0.86),
+    rgba(13, 14, 25, 0.96)
+  );
+}
+
+.supermoli-home .home-cta-band::after {
+  position: absolute;
+  top: -5rem;
+  right: 8%;
+  width: 20rem;
+  height: 14rem;
+  background: radial-gradient(
+    ellipse,
+    rgba(255, 113, 61, 0.2),
+    transparent 68%
+  );
+  pointer-events: none;
+  content: '';
+}
+
+@keyframes home-partner-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes home-tour-bar {
+  from {
+    opacity: 0.6;
+    transform: scaleY(0.78);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes home-tour-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .supermoli-home .home-partner-track,
+  .supermoli-home .home-tour-bars i,
+  .supermoli-home .home-tour-progress-fill {
+    animation: none;
+  }
+
+  .supermoli-home .home-tour-progress-fill {
+    transform: scaleX(1);
+  }
+
+  .supermoli-home .home-trust-card,
+  .supermoli-home .home-cap-card,
+  .supermoli-home .home-tour-model-card {
+    transition: none;
+  }
 }
 
 @media (min-width: 48rem) {

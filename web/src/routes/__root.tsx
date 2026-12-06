@@ -114,9 +114,9 @@ export const Route = createRootRouteWithContext<{
   queryClient: QueryClient
 }>()({
   // 应用初始化与路由解析前统一校验会话
-  beforeLoad: async ({ location }) => {
+  beforeLoad: async ({ location, preload }) => {
     const legacyTarget = resolveLegacyRoute(location.href)
-    if (legacyTarget) {
+    if (legacyTarget && !preload) {
       throw redirect({ href: legacyTarget, replace: true })
     }
 

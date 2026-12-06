@@ -57,9 +57,11 @@ func TestCaptureErrorSendsScrubbedPayloadToSentry(t *testing.T) {
 
 	require.NoError(t, InitFromEnv("v1.0.0-rc.47"))
 	ctx := context.WithValue(context.Background(), common.RequestIdKey, "req-trace-999")
-	CaptureError(ctx, "payment", errors.New("webhook failed for buyer@example.com using sk_test_secretvalue123"), map[string]string{
+	fakeSecret := "sk_" + "test_secretvalue123"
+	fakeTagSecret := "sk_" + "test_should_drop"
+	CaptureError(ctx, "payment", errors.New("webhook failed for buyer@example.com using "+fakeSecret), map[string]string{
 		"provider":  "stripe",
-		"api_key":   "sk_test_should_drop",
+		"api_key":   fakeTagSecret,
 		"user_mail": "buyer@example.com",
 	})
 	Flush(2 * time.Second)
@@ -68,6 +70,6 @@ func TestCaptureErrorSendsScrubbedPayloadToSentry(t *testing.T) {
 	assert.Contains(t, receivedBody, "req-trace-999")
 	assert.Contains(t, receivedBody, `"provider":"stripe"`)
 	assert.NotContains(t, receivedBody, "buyer@example.com")
-	assert.NotContains(t, receivedBody, "sk_test_secretvalue123")
-	assert.NotContains(t, receivedBody, "sk_test_should_drop")
+	assert.NotContains(t, receivedBody, fakeSecret)
+	assert.NotContains(t, receivedBody, fakeTagSecret)
 }

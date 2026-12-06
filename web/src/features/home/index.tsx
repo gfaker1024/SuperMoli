@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { PublicLayout } from '@/components/layout'
+import { PublicLayout, type TopNavLink } from '@/components/layout'
 import { Footer } from '@/components/layout/components/footer'
 import { RichContent } from '@/components/rich-content'
 import { useTheme } from '@/context/theme-provider'
@@ -28,6 +28,12 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { Landing } from './components/landing'
 import { useHomePageContent } from './hooks'
+
+const HOME_ANCHOR_NAV_LINKS: TopNavLink[] = [
+  { title: 'Model capabilities', href: '#capabilities' },
+  { title: 'Solutions', href: '#solutions' },
+  { title: 'Access and privacy', href: '#trust' },
+]
 
 export function Home() {
   const { i18n, t } = useTranslation()
@@ -121,9 +127,13 @@ export function Home() {
   }
 
   return (
-    <PublicLayout showMainContainer={false}>
+    <PublicLayout
+      showMainContainer={false}
+      navLinks={HOME_ANCHOR_NAV_LINKS}
+      headerProps={{ transparentOnTop: true }}
+    >
       <Landing isAuthenticated={isAuthenticated} />
-      <Footer />
+      <Footer className='supermoli-home-footer' />
     </PublicLayout>
   )
 }
